@@ -1,21 +1,9 @@
 # Game Prototype Instructions
 
-> **Read the dated corrections below before trusting a status claim in this file (2026-09-05).**
-> Three of its statements of fact were true on 2026-08-24 and have been false for days or weeks:
-> that no game is split, that no game implements `GameInstance`, and that identity is not
-> centralized. They are corrected inline rather than deleted.
->
-> **The reason they rotted unnoticed is worth fixing separately: this file is NOT tracked by
-> `scripts/check-doc-sync.js`.** Every other cross-cutting doc is, and root `CLAUDE.md` points
-> every session here *first* — so it is simultaneously the most-read and the least-checked
-> document in the repo. Adding it to the checker's tracked list is a small change and would have
-> caught all three.
-
-How to spec, build, and integrate a new game in this repo. This replaces an earlier version of
-this file that was written against a different, unrelated project — wrong database (Realtime DB
-vs. the real Firestore), wrong transport (Socket.IO vs. the real raw `ws`), and a folder layout
-(`games/`, `docs/`, `src/`, `archive/`) this repo doesn't use. Everything below matches the
-actual codebase; see `PROJECT_MEMORY.md` for current per-game status and open technical debt.
+How to spec, build, and integrate a new game in this repo. `CLAUDE.md` at the repo root has the
+short working rules for every pass; this file has the detail. Per-game status and open technical debt
+are in `PROJECT_MEMORY.md`. This file states what is true now: replace a line that has gone out of
+date, don't strike it through (git keeps the history).
 
 ---
 
@@ -28,17 +16,11 @@ actual codebase; see `PROJECT_MEMORY.md` for current per-game status and open te
   gracefully (everything else on the page works; only the score-submission piece silently
   no-ops) when opened locally instead of served over http(s). See `PROJECT_MEMORY.md` →
   Technical Debt for the full note.
-- **Color/identity is name-hash based (djb2-style), never session-ID based** — it must survive
-  reconnects and match across the hub and every game a player visits. ~~**As of 2026-08-24 this
-  is not actually centralized or server-side** (it's duplicated client-side in `index.html` and
-  `space-tracer.html`)~~ **Corrected 2026-09-05: it was centralized on 2026-08-28 and made
-  server-authoritative on 2026-09-03.** The server's answer wins at runtime (`MP.selfColor`); the
-  single client fallback is `shared/identity.js` (`IDENTITY.colorFromName`), which exists because
-  a double-clicked `file://` game has no server and still has to colour its players.
-  `node scripts/check-identity-parity.js` proves the two agree over 3,000+ names.
-  **Never write a name→colour function anywhere else** — there were once four copies and one of
-  them agreed with the server 0 times out of 10. Don't invent a second hashing scheme in a new
-  game.
+- **Color/identity is name-hash based (djb2-style), never session-ID based**, so it survives
+  reconnects and matches across the hub and every game. The server's answer wins at runtime
+  (`MP.selfColor`). The only client fallback is `shared/identity.js` (`IDENTITY.colorFromName`), for
+  a double-clicked `file://` game with no server. `node scripts/check-identity-parity.js` proves the
+  two agree. **Never write a name-to-colour function anywhere else.**
 - **All timers go through `trackTimeout`/`trackInterval`; all listeners through one
   `AbortController`**, so a game's teardown (however it's eventually triggered) can fully clean
   up. No current game is embedded/torn down dynamically yet (see §2), but write new games this
@@ -55,20 +37,17 @@ actual codebase; see `PROJECT_MEMORY.md` for current per-game status and open te
 
 ---
 
-## 2. How games are actually structured (as of this repo's 2026-08-24 restructure)
+## 2. How games are structured
 
 - **One game = one top-level folder at the repo root**, folder name matching the game's slug
   (`javelin-battle/`, `gyro-space/`, etc.), containing that game's `.html` file under its
   original filename plus any assets it owns (audio, images). Not `games/<name>/index.html` —
   that's a different project's convention.
-- ~~**Every current game is a single self-contained `.html` file**... No game has been split
-  into multiple classic-script files yet.~~ **Corrected 2026-09-05: every ACTIVE game is now
-  split**, plus the hub and Glucose Dash — `zombie/zombie-*.js` (8), `hub/*.js` (5),
-  `gyro-space/st-*.js` (9), `glass-city-escape/gc-*.js` (6), `rd-arena/rd-*.js` (9),
-  `reality-rewrite/rr-*.js` (6), `under-development/glucose-dash/gd-*.js` (12). Only the shelved
-  games under `under-development/` are still single-file.
+- **Every active game is split into classic-script files**, named with a short prefix
+  (`zombie/zombie-*.js`, `gyro-space/st-*.js`, `desert-code-racer/dc-*.js`), and so is the hub
+  (`hub/*.js`). Several shelved games under `under-development/` are still single-file.
 
-  **Two rules the six splits produced, both learned the hard way:**
+  **Two rules for splitting a file:**
   1. **Cut in strict source order and reorder nothing.** Load-time statements are often scattered
      through a file rather than gathered at the end, and preserving the sequence is what makes a
      split safe without hoisting anything.
@@ -77,19 +56,12 @@ actual codebase; see `PROJECT_MEMORY.md` for current per-game status and open te
 
   Run `node scripts/check-global-collisions.js` from the repo root before calling a split done —
   it flags duplicate top-level identifiers across every script that loads on the same page.
-- **The hub (`index.html`) links to each game as a separate full page**
-  (`<a href="javelin-battle/javelin-battle.html">`), not an embedded `<div>`. *(Corrected
-  2026-09-20: tiles are votes now, not `<a href>`. The hub navigates to the game's page when the
-  room's ready-check launches it, or from a solo button when the server is unreachable. Still a
-  full page, still not an embed; `HUB_LOBBY_PLAN.md` §9.)* ~~**No current game
-  implements `window.GameInstance`.**~~ **Corrected 2026-09-05: several do** — Reality Rewrite
-  (verified against this contract on 2026-09-05), Glucose Dash, and Space Tracer. **RD Arena is
-  the one active game that does not**: it has the teardown plumbing (one `AbortController`,
-  tracked timers) but no `init`/`start`/`pause`/`resume`/`destroy`/`getState`.
-
-  Embedding is still not how the hub works, so `destroy()` is not yet load-bearing at runtime —
-  but write new games to the contract anyway. It is cheap up front and expensive to retrofit,
-  which is the same reason the timer/listener rule below exists.
+- **The hub opens each game as a separate full page**, not an embed. Tiles are votes: the hub
+  navigates to the game when the room's ready-check launches it, or from a solo button when the
+  server is unreachable (`HUB_LOBBY_PLAN.md` §9).
+- **Write new games to the `window.GameInstance` contract**
+  (`init`/`start`/`pause`/`resume`/`destroy`/`getState`). The hub doesn't call `destroy()` today,
+  but it is cheap up front and expensive to retrofit. `cliff-run/cr-core.js` is an example.
 - **Shared infrastructure lives at the repo root**, not nested under a game: `firebase-config.js`
   (Firestore config, imported by any game wanting leaderboard integration — use `../firebase-config.js`
   from inside a game's own folder), `leaderboard.html`, `index.html`.
@@ -115,9 +87,8 @@ Reference implementation: `gyro-space/space-tracer.html` + `gyro-space-server-ma
 - Final score persistence (if the game wants a leaderboard) goes to Firestore directly from the
   client at game-end — the WebSocket server is for live coordination only, not persistence.
 
-**Before wiring a new game into this pattern:** resolve the color/identity centralization
-question in `PROJECT_MEMORY.md` first. Copying the current duplicated-hash approach into a
-third file makes the eventual cleanup harder, not easier.
+Take colour and identity from `shared/mp-core.js` and `shared/identity.js` (§1). Don't copy a hash
+into the game.
 
 **Concurrency note:** Render's free tier is what this project runs on. It's fine for a
 3-10 person friend group; don't design for larger scale than that without discussing it first.
@@ -126,8 +97,8 @@ third file makes the eventual cleanup harder, not easier.
 
 ### 3a. Party sessions (added 2026-11-13)
 
-A game joins hub party sessions (`HUB_1_0_PLAN.md` Phase 7) by doing four things. The three
-wired games each keep them in one file (`zombie-party.js`, `st-party.js`, `fp-party.js`); copy
+A game joins hub party sessions (`HUB_1_0_PLAN.md` Phase 7) by doing four things. Wired
+games each keep them in one file (`zombie-party.js`, `st-party.js`, `fp-party.js` and others); copy
 the nearest one.
 
 1. **Load the shared modules** after `mp-core.js`: `shared/hubscore.js`, `shared/party.js`,
@@ -136,9 +107,9 @@ the nearest one.
    `PARTY.finish({ score, cleared })` once when this player's round ends. Outside a session both
    do nothing and `finish()` returns false, so the game's own game-over flow is untouched. After
    `finish()` returns true, do not restart: the result card takes the group back to the hub.
-3. **Fit the round to 2 to 7 minutes.** A game with no natural end runs on
-   `PARTY.timeLeft(roundMs, graceMs)`, which is measured from the hub's launch so every screen
-   and a late joiner stop together.
+3. **End the round on a count, not a clock** (`SCOPE_RULES.md` rule 0): rounds, sites, levels or
+   waves, then a win or a loss. If it runs long, trim the count. Don't use `PARTY.timeLeft` in a
+   new game. RD Arena, Space Tracer and Glass City Escape still run on it from before this rule.
 4. **Score on the hub scale and toast it** (`AESTHETIC_GUIDE.md` §4.13), and boot through
    `BOOTFLOW` (§4.8).
 
@@ -177,9 +148,21 @@ http(s) (GitHub Pages in production; a local static server for testing — plain
 
 ## 6. Testing checklist
 
+**Play it like a person first.** Bots and headless runs prove a game runs, not that it plays.
+
+- [ ] Name the first one to three things a player will do ("build a box", "jump the barricade at full
+  speed"). Do each one with real mouse or key input, not a bot or a spawned state.
+- [ ] Check motion at two different frame rates: nothing may speed up, slow down or drift.
+- [ ] The look was approved from a still or screenshot before the full build or restyle.
+- [ ] In the reply, say what was tested, and list what no person has played yet.
+- [ ] It is done: merged to main, pushed, and playable on Ry's laptop, with the launch link in the
+  reply. If the laptop can't be reached, the reply opens with that and the one step left.
+
+**Then the technical checks.**
+
 - [ ] Opens via double-click (`file://`) and is playable (Firestore submission may no-op — that's expected, not a bug)
 - [ ] If multiplayer: join-room works, identity/color matches the hub, survives a reconnect
-- [ ] Linked from `index.html`'s game grid, if it's meant to be hub-visible
+- [ ] Listed in `hub/hub-core.js`, if it's meant to be hub-visible
 - [ ] `node scripts/check-global-collisions.js` passes (once the game has more than one local script file)
 - [ ] Status recorded in `Game dev tracking.xlsx`
 - [ ] **Removed means removed.** When something leaves the world (killed, shed, burst, scrapped), find
@@ -208,3 +191,5 @@ Add to it when:
 
 Track per-game history and decisions in `PROJECT_MEMORY.md`. Use `GAME_POSTMORTEM_TEMPLATE.md`
 when a game reaches a stable, shipped state worth writing up.
+
+<!-- doc-sync: 91954134 | 2026-12-31 -->

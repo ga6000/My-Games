@@ -19,13 +19,12 @@ Active Github Repos/My Games-main/     ← this repo (ga6000/My-Games)
 Active Github Repos/gyro-space-server-main/   ← separate repo, the WebSocket server (Render)
 ```
 
-**Not real, unlike the previous version of this file:** there's no `docs/`, `games/`, `src/`,
-or `archive/` folder here, and this local folder is **not currently a git repository** — no
-`.git/` exists in `My Games-main/` right now. See `GIT_WORKFLOW.md` for what that means.
+See `GIT_WORKFLOW.md` for branches, the pre-commit hook and pushing.
 
 ## Read these first
 | File | Purpose |
 |---|---|
+| `CLAUDE.md` | How a pass runs, and what "done" means |
 | `PROJECT_MEMORY.md` | Current per-game status, active priorities, known technical debt |
 | `GAME_PROTOTYPE_INSTRUCTIONS.md` | Real architecture, hard constraints, multiplayer pattern |
 | Each game's own `CLAUDE.md`, where present | File-by-file notes local to that game |

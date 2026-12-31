@@ -117,7 +117,8 @@ function buildTargets(root) {
     "PROJECT_MEMORY.md",
     "MULTIPLAYER_PLAN.md",
     "HUB_LOBBY_PLAN.md",
-    "AESTHETIC_GUIDE.md"
+    "AESTHETIC_GUIDE.md",
+    "GAME_PROTOTYPE_INSTRUCTIONS.md"
   ]) {
     const doc = path.join(root, name);
     if (fs.existsSync(doc)) targets.push({ doc, files: allCode, scope: "repo-wide" });
