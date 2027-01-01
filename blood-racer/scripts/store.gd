@@ -1,0 +1,38 @@
+extends RefCounted
+# Settings, best times and found pairings, kept between runs.
+var path := "user://blood_racer.cfg"
+var cfg := ConfigFile.new()
+const DEFAULTS := {"master": 8, "music": 6, "effects": 8, "turn1": 10, "turn2": 10, "mouse": 10, "invert": 0, "assist": 1, "rumble": 1, "pixel": 0, "cap": 0, "full": 1, "fps": 0}
+
+func _init(p := "") -> void:
+	if p != "":
+		path = p
+	cfg.load(path)
+
+func get_i(k: String) -> int:
+	return int(cfg.get_value("settings", k, DEFAULTS[k]))
+
+func set_i(k: String, v: int) -> void:
+	cfg.set_value("settings", k, v)
+
+func best(map: String) -> float:
+	return float(cfg.get_value("best", map, 0.0))
+
+# Returns true for a new best.
+func finish(map: String, t: float) -> bool:
+	var b := best(map)
+	if b > 0.0 and b <= t:
+		return false
+	cfg.set_value("best", map, t)
+	save()
+	return true
+
+func found(p: String) -> bool:
+	return bool(cfg.get_value("pairings", p, false))
+
+func find(p: String) -> void:
+	cfg.set_value("pairings", p, true)
+	save()
+
+func save() -> void:
+	cfg.save(path)

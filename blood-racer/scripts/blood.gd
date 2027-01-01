@@ -9,6 +9,10 @@ var mm := MultiMesh.new()
 var stains := MultiMesh.new()
 var stain_i := 0
 var players: Array = []
+# Sparks: bright chips that fly and vanish. Looks only.
+var bits: Array[Dictionary] = []
+var bm := MultiMesh.new()
+const BITS := 96
 
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -22,6 +26,17 @@ func _ready() -> void:
 		s.box(Vector3(cos(a) * 0.55 * (b * 0.35), 0, sin(a) * 0.5 * (b * 0.35)), Vector3(1.5 - b * 0.22, 0.02, 1.2 - b * 0.15), Kit.BLOOD_DEEP.lerp(Kit.BLOOD, 0.35), 1, 1, Basis(Vector3.UP, a))
 	_setup(stains, s.mesh(Kit.mat(false)), STAINS)
 
+	var c := Kit.new()
+	c.box(Vector3.ZERO, Vector3(0.16, 0.16, 0.42), Color.WHITE)
+	bm.use_colors = true
+	_setup(bm, c.mesh(Kit.near_fade(Kit.mat(false, false))), BITS)
+
+func sparks(pos: Vector3, n: int, col: Color, speed := 9.0) -> void:
+	for i in n:
+		if bits.size() >= BITS:
+			return
+		bits.append({p = pos, v = Vector3(randf_range(-1, 1), randf_range(-0.6, 1), randf_range(-1, 1)).normalized() * speed * randf_range(0.5, 1.2), t = randf_range(0.25, 0.5), c = col})
+
 func _setup(m: MultiMesh, me: Mesh, n: int) -> void:
 	m.transform_format = MultiMesh.TRANSFORM_3D
 	m.mesh = me
@@ -29,11 +44,12 @@ func _setup(m: MultiMesh, me: Mesh, n: int) -> void:
 	m.visible_instance_count = 0
 	var i := MultiMeshInstance3D.new()
 	i.multimesh = m
-	i.custom_aabb = AABB(Vector3(-500, -500, -1500), Vector3(1000, 1000, 2000))
+	i.custom_aabb = AABB(Vector3(-50, -400, -50), Vector3(100, 420, 100))
 	add_child(i)
 
 func clear() -> void:
 	drops.clear()
+	bits.clear()
 	stain_i = 0
 	stains.visible_instance_count = 0
 
@@ -66,7 +82,7 @@ func _physics_process(dt: float) -> void:
 					pl.gain_blood(1)
 					gone = true
 					break
-				if to.length() < pl.magnet:
+				if to.length() < pl.magnet():
 					d.v = to.normalized() * (12.0 + d.t)
 					pulled = true
 					break
@@ -79,6 +95,17 @@ func _physics_process(dt: float) -> void:
 		if gone:
 			drops.remove_at(i)
 		i -= 1
+	i = bits.size() - 1
+	while i >= 0:
+		bits[i].t -= dt
+		bits[i].p += bits[i].v * dt
+		if bits[i].t <= 0.0:
+			bits.remove_at(i)
+		i -= 1
+	bm.visible_instance_count = bits.size()
+	for j in bits.size():
+		bm.set_instance_transform(j, Transform3D(Basis.looking_at(bits[j].v, Vector3(0.01, 1, 0)).scaled(Vector3.ONE * clampf(bits[j].t * 4.0, 0.1, 1.3)), bits[j].p))
+		bm.set_instance_color(j, bits[j].c)
 	mm.visible_instance_count = drops.size()
 	for j in drops.size():
 		mm.set_instance_transform(j, Transform3D(Basis(Vector3.UP, drops[j].t * 3.0), drops[j].p))

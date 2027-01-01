@@ -1,21 +1,31 @@
 extends RefCounted
 # Low-poly mesh helpers. Everything is flat boxes with vertex colours, so there are no textures to load.
 
-const STONE := Color("8d8296")
-const STONE_DARK := Color("4a4560")
-const TRIM := Color("cfc3b4")
+static var STONE := Color("8d8296")
+static var STONE_DARK := Color("4a4560")
+static var TRIM := Color("cfc3b4")
 const IRON := Color("59606f")
 const IRON_LIGHT := Color("9aa3b4")
 const BONE := Color("e2d6bd")
 const BLOOD := Color("d3122f")
 const BLOOD_DEEP := Color("7a0a22")
-const HORIZON := Color("4b6a80")
-const ZENITH := Color("0f1428")
-const WELL := Color("4f7886")
-const WELL_DEEP := Color("2c3f5c")
+static var HORIZON := Color("4b6a80")
+static var ZENITH := Color("0f1428")
+static var WELL := Color("4f7886")
+static var WELL_DEEP := Color("2c3f5c")
 const GOLD := Color("d9a441")
 const P_COLORS := [Color("3fc8dc"), Color("f0a92e")]
 const SUN := Vector3(0.45, 0.8, 0.4)
+
+# Each map has its own stone and sky. Red, bone and the racers' colours never change.
+static func palette(c: Array) -> void:
+	WELL = Color(c[0])
+	WELL_DEEP = Color(c[1])
+	HORIZON = Color(c[2])
+	ZENITH = Color(c[3])
+	STONE = Color(c[4])
+	STONE_DARK = Color(c[5])
+	TRIM = Color(c[6])
 
 var verts := PackedVector3Array()
 var norms := PackedVector3Array()
@@ -65,6 +75,13 @@ static func mat(lit: bool, fog := true) -> StandardMaterial3D:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX if lit else BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	m.disable_fog = not fog
+	return m
+
+# Dissolves right in front of a camera, so passing through it never fills the screen.
+static func near_fade(m: StandardMaterial3D) -> StandardMaterial3D:
+	m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+	m.distance_fade_min_distance = 1.5
+	m.distance_fade_max_distance = 4.5
 	return m
 
 static func inst(parent: Node, m: Mesh, pos := Vector3.ZERO) -> MeshInstance3D:

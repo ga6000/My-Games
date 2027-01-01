@@ -16,7 +16,7 @@ func tap(d: int, b: int, hold := 4) -> void:
 # Returns [health on landing, died, saved]
 func drop(a: Node3D, c: Vector3, h: float, how: String) -> Array:
 	await wait(60)
-	a.state = "run"; a.health = 5.0; a.hurt_t = 0.0; a.saves = 0
+	a.state = "run"; a.health = 5.0; a.drop_from = c.y + h; a.prev_y = c.y + h; a.cling = 0.0; a.hurt_t = 0.0; a.saves = 0
 	a.global_position = c + Vector3(0, h, 0); a.velocity = Vector3.ZERO; a.fall_from = c.y + h; a.drop_from = c.y + h; a.air_dashes = 1
 	a.slam = 0.0; a.dash_cd = 0.0; a.finished = 0.0
 	a.reset_physics_interpolation()
@@ -26,7 +26,7 @@ func drop(a: Node3D, c: Vector3, h: float, how: String) -> Array:
 		if a.global_position.y - c.y < 9.0 and not did:
 			did = true
 			if how == "dash": tap(0, JOY_BUTTON_B)
-			if how == "slam": tap(0, JOY_BUTTON_X)
+			if how == "slam": tap(0, JOY_BUTTON_LEFT_SHOULDER)
 		if a.state == "dead": return [0.0, 1, 0]
 		if a.state == "saved": return [a.health, 0, 1]
 		if a.is_on_floor() and i > 5: return [a.health, 0, 0]
@@ -67,6 +67,118 @@ func ledge(a: Node3D) -> void:
 	stick(JOY_AXIS_LEFT_Y, -1.0); await wait(36); stick(JOY_AXIS_LEFT_Y, 0.0); await wait(20)
 	ok("a jump that falls a little short hauls up the ledge", a.is_on_floor() and absf(a.global_position.y - s.p.y) < 0.2)
 
+func put(a: Node3D, p: Vector3) -> void:
+	a.spawn_at(p); a.state = "run"; a.hurt_t = 0.0; a.slash_cd = 0.0; a.dash_cd = 0.0; a.cling = 0.0; a.flow = 0; a.health = a.max_health; a.lock = null
+
+func near_foe(kind: String) -> Node3D:
+	for f in g.track.foes:
+		if f.kind == kind and f.alive: return f
+	return null
+
+func strikes(a: Node3D) -> void:
+	var bat := near_foe("bat")
+	put(a, bat.home + Vector3(0, 1, 0) - bat.home * Vector3(1, 0, 1) * 8.0 / 15.0)
+	a.face_next()
+	var d: Vector3 = bat.home - a.global_position
+	a.yaw = atan2(-d.x, -d.z); a.velocity.y = 4.0; a.air_dashes = 0
+	await wait(4)
+	ok("a bat in front gets the reticle", a.lock != null and a.lock.hook)
+	var hp: float = a.health
+	await tap(0, JOY_BUTTON_X, 2)
+	var t := 0
+	while a.state == "zip" and t < 60: await wait(1); t += 1
+	ok("the swing flies to it and pops it", a.flow >= 1 and t < 40)
+	ok("and throws the racer on, with dashes back (%.1f m/s)" % Vector2(a.velocity.x, a.velocity.z).length(), Vector2(a.velocity.x, a.velocity.z).length() > 9.0 and a.air_dashes == 1 and a.velocity.y > 2.0)
+	await wait(400)
+	ok("the bat grows back", bat.alive)
+
+func foes(a: Node3D) -> void:
+	for kind in ["tick", "puffer", "arm", "gazer"]:
+		var f := near_foe(kind)
+		if f == null: ok("there is a " + kind, false); continue
+		var moved := false
+		var side := f.global_transform.basis.x
+		put(a, f.home + (Vector3(1.3, 0, 0) if kind != "arm" else side * 3.0) + (Vector3(0, 0, 5) if kind == "gazer" else Vector3.ZERO))
+		for i in 360:
+			if kind == "gazer": a.velocity = Vector3.ZERO; a.global_position = f.home + Vector3(0, -1, 5); a.fall_from = a.global_position.y; a.drop_from = a.fall_from; a.slash_t = 0.0
+			await wait(1)
+			if a.hurt_t > 0.0: moved = true; break
+			if kind == "tick" or kind == "puffer": a.global_position = f.global_position + Vector3(1.0, 0.05, 0); a.velocity = Vector3.ZERO; a.fall_from = a.global_position.y
+		ok("%s shoves, and takes no hearts" % kind, moved and a.health == a.max_health)
+	var p := near_foe("puffer")
+	put(a, p.home + Vector3(0, 5, 0)); a.fall_from = a.global_position.y
+	var up := false
+	for i in 90: await wait(1); up = up or a.velocity.y > 12.0
+	ok("landing on a puffer bounces high", up)
+	var nest: Dictionary = g.track.swarm.nests[0]
+	put(a, nest.c + Vector3(1, 0, 1))
+	var sp: float = a.top_speed()
+	for i in 240: await wait(1); a.hurt_t = 0.0
+	ok("squirmers hang on and slow you, hearts untouched (%.0f%%)" % (100.0 * a.top_speed() / sp), a.cling >= 2.0 and a.health == a.max_health)
+	await tap(0, JOY_BUTTON_B); await wait(2)
+	ok("a dash shakes them off", a.cling < 2.0)
+	# Rings.
+	var l: Dictionary = g.track.lines[0]
+	put(a, l.rings[0] + Vector3(0, 3, 0)); a.fall_from = a.global_position.y + 30.0; a.drop_from = a.fall_from
+	for i in 60:
+		await wait(1)
+		if a.global_position.y < l.rings[0].y - 0.5: break
+	ok("a gold ring cancels the fall so far", a.fall_from < l.rings[0].y + 1.0 and a.flow >= 1)
+
+const Items := preload("res://scripts/items.gd")
+func pairings(a: Node3D, c: Vector3) -> void:
+	var bad_pairs := []
+	for p in Items.PAIRS:
+		a.reset_run()
+		a.give(Items.PAIRS[p][0]); a.give(Items.PAIRS[p][1])
+		if a.pairs != [p]: bad_pairs.append([p, a.pairs])
+	ok("all %d pairings switch on, one each %s" % [Items.PAIRS.size(), bad_pairs], bad_pairs.is_empty())
+	var all := {}
+	for p in Items.PAIRS: all[Items.PAIRS[p][0]] = 1; all[Items.PAIRS[p][1]] = 1
+	ok("every pairing uses items a run can roll", all.keys().all(func(i): return Items.LIST.has(i)))
+	# CANNONBALL: a deadly fall costs nothing.
+	a.reset_run(); a.give("IRON KNEES"); a.give("COMET")
+	var r: Array = await drop(a, c, 40.0, "")
+	ok("CANNONBALL: 40 m is free and turns into speed (+%.0f%%)" % (a.rush * 100), r[1] == 0 and a.health > 4.9 and a.rush_t > 0.0)
+	# DRILL: slam through a slab.
+	a.reset_run(); a.give("GHOST SKIN"); a.give("WIDE SLAM"); a.items["SLAM"] = 1
+	var s: Vector3 = g.track.spine[3].p
+	put(a, s + Vector3(0, 6, 0)); await wait(3); await tap(0, JOY_BUTTON_LEFT_SHOULDER); await wait(50)
+	ok("DRILL: the slam goes through the floor (%.0f m down)" % (s.y - a.global_position.y), a.global_position.y < s.y - 4.0)
+	# THUNDER: a long slam throws high.
+	a.reset_run(); a.give("AFTERSHOCK"); a.items["SLAM"] = 1
+	var hi := [0.0, 0.0]
+	for k in 2:
+		if k == 1: a.give("COMET")
+		await wait(40)
+		put(a, c + Vector3(0, 15, 0)); await wait(2); await tap(0, JOY_BUTTON_LEFT_SHOULDER)
+		for i in 120:
+			await wait(1)
+			if a.velocity.y > hi[k]: hi[k] = a.velocity.y
+	ok("THUNDER throws harder than AFTERSHOCK (%.0f against %.0f m/s)" % [hi[1], hi[0]], hi[0] > 9.0 and hi[1] > hi[0] * 1.3)
+	# VAMPIRE climbs on blood.
+	a.reset_run(); a.give("LEECH TOOTH"); a.give("BAT WINGS"); a.blood = 30
+	put(a, s + Vector3(0, 8, 0)); await wait(20); btn(0, JOY_BUTTON_A, true); await wait(50); var vy: float = a.global_position.y - s.y; btn(0, JOY_BUTTON_A, false)
+	ok("VAMPIRE climbs while blood lasts (%d left)" % a.blood, vy > 7.0 and a.blood < 30)
+	# PERPETUAL: no wait between dashes.
+	a.reset_run(); a.give("SECOND DASH"); a.give("BLOOD RUSH")
+	put(a, c); await wait(5); await tap(0, JOY_BUTTON_B)
+	ok("PERPETUAL: no wait after a dash", a.dash_cd == 0.0)
+	# PINBALL: one press, several bats.
+	a.reset_run(); a.give("LONG HOOK"); a.give("RICOCHET")
+	var bat := near_foe("bat")
+	put(a, bat.home + Vector3(0, 0.2, 2.0)); a.velocity.y = 3.0
+	await wait(4); await tap(0, JOY_BUTTON_X, 2); await wait(70)
+	ok("PINBALL: one swing hits %d" % a.hitlist.size(), a.hitlist.size() >= 3)
+	# SECOND HEART.
+	put(a, c); await wait(30); a.reset_run(); a.give("SECOND HEART")
+	r = await drop(a, c, 42.0, "")
+	ok("SECOND HEART: a deadly fall is undone once", r[1] == 0 and a.heart_used)
+	# Stacking.
+	a.reset_run(); var v0: float = a.top_speed(); a.give("SWIFT MARROW"); a.give("SWIFT MARROW")
+	ok("items stack", absf(a.top_speed() / v0 - 1.2) < 0.01)
+	a.reset_run()
+
 func _ready() -> void:
 	g = get_parent()
 	await wait(5)
@@ -87,21 +199,23 @@ func _ready() -> void:
 	await look(a)
 	await ledge(a)
 	a.items.clear()
-	if g.track.altars.size() > 0:
-		a.spawn_at(g.track.altars[0] - (g.track.altars[0] * Vector3(1, 0, 1)).normalized() * 1.8); await wait(10)
-		await tap(0, JOY_BUTTON_Y)
-		ok("altar refuses without blood", a.items.is_empty() and a.blood == 0)
-		a.blood = 12
-		await tap(0, JOY_BUTTON_Y)
-		ok("altar sells for 10 blood", a.items.size() == 1 and a.blood == 2)
-	if g.track.chests.size() > 0:
-		a.spawn_at(g.track.chests[0].p + Vector3(0, 0, 1.4)); await wait(10)
-		var had: int = a.items.size()
-		await tap(0, JOY_BUTTON_Y)
-		ok("chest gives an item", a.items.size() == had + 1 and g.track.chests[0].open)
+	a.spawn_at(g.track.altars[0] - (g.track.altars[0] * Vector3(1, 0, 1)).normalized() * 1.8); await wait(10)
+	a.health = 5.0
+	await tap(0, JOY_BUTTON_Y)
+	ok("altar takes 2 hearts for an item", a.items.size() == 1 and (a.health <= 4.0))
+	await tap(0, JOY_BUTTON_Y)
+	ok("and only once", a.items.values().reduce(func(m, v): return m + v, 0) == 1)
+	var ch: Dictionary = g.track.chests[0]
+	a.spawn_at(ch.p + Vector3(0, 0, 1.4)); await wait(10)
+	a.blood = ch.cost
+	var had: int = a.items.values().reduce(func(m, v): return m + v, 0)
+	await tap(0, JOY_BUTTON_Y)
+	ok("chest gives an item", a.items.values().reduce(func(m, v): return m + v, 0) == had + 1 and a.blood == 0)
+	await strikes(a)
+	await foes(a)
 	# Fall rules, measured above the hive arena.
 	var nest: Dictionary = g.track.swarm.nests.reduce(func(m, n): return n if m == null or n.r > m.r else m, null)
-	a.items.clear(); a.max_health = 5.0
+	a.items.clear(); a.pairs.clear(); a.max_health = 5.0
 	var res: Array = await drop(a, nest.c, 14.0, "")
 	ok("14 m is free", res[0] > 4.4 and res[1] == 0)
 	res = await drop(a, nest.c, 24.0, "")
@@ -113,14 +227,15 @@ func _ready() -> void:
 	ok("38 m kills, and the racer is hidden", res[1] == 1 and not a.rig.visible)
 	await wait(60)
 	ok("respawns with full hearts", a.health == a.max_health and a.rig.visible)
-	a.items = ["SLAM"] as Array[String]
+	a.items = {"SLAM": 1}
 	res = await drop(a, nest.c, 38.0, "slam")
 	ok("slam into the hive saves the same fall (%.1f hearts back)" % a.health, res[2] == 1 and res[1] == 0)
-	a.items = ["SLAM"] as Array[String]
+	a.items = {"SLAM": 1}
 	res = await drop(a, g.track.spine[-1].p * Vector3(1.5, 1, 1.5), 38.0, "slam")
 	ok("slam onto bare stone does not save", res[1] == 1 and res[2] == 0)
 	await wait(60)
-	a.items = ["DOUBLE JUMP"] as Array[String]
+	await pairings(a, nest.c)
+	a.items = {"DOUBLE JUMP": 1}; a.pairs.clear()
 	a.spawn_at(g.track.spine[0].p); await wait(10)
 	y = a.global_position.y
 	await tap(0, JOY_BUTTON_A, 22); btn(0, JOY_BUTTON_A, true); top = y

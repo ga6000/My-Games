@@ -128,7 +128,7 @@ func _step(dt: float) -> void:
 			pos[i] = n.c + (pos[i] + vel[i] * dt2 - n.c).limit_length(n.r)
 			_place(i)
 		for p in game.players:
-			if p.state == "run" and p.bite_cd <= 0.0 and p.hurt_t <= 0.0 and p.dash_t <= 0.0 and absf(p.global_position.y - n.c.y) < 0.7:
+			if p.state == "run" and p.bite_cd <= 0.0 and p.hurt_t <= 0.0 and p.solid() and absf(p.global_position.y - n.c.y) < 0.7:
 				for i in range(n.a, n.b):
 					if gone[i] <= 0.0 and grow[i] > 0.8 and pos[i].distance_squared_to(p.global_position) < 0.45:
 						p.bite()
