@@ -500,9 +500,9 @@ func lesson_dash() -> void:
 	slab(5.0, 5.0, 6.6, 1.0)
 	need = "dash"
 	slab(5.0, 5.0, 6.8, 1.0)
-	say("Break a fall", "This one hurts. Step off, and {dash} on the way down to start the fall again")
+	say("Break a fall", "This one hurts. Step off, and {dash} on the way down: it takes 10 metres off the fall. Dash late and you land running")
 	need = "dash"
-	arena(7.5, -1.0, 27.0)
+	arena(7.5, -1.0, 24.0)
 
 func lesson_strike() -> void:
 	slab(4.6, 4.6, 1.6, 1.2)

@@ -23,9 +23,9 @@ func drop(a: Node3D, c: Vector3, h: float, how: String) -> Array:
 	var did := false
 	for i in 300:
 		await wait(1)
-		if a.global_position.y - c.y < 9.0 and not did:
+		if a.global_position.y - c.y < (5.5 if how == "late" else 9.0) and not did:
 			did = true
-			if how == "dash": tap(0, JOY_BUTTON_B)
+			if how in ["dash", "late"]: tap(0, JOY_BUTTON_B)
 			if how == "slam": tap(0, JOY_BUTTON_LEFT_SHOULDER)
 		if a.state == "dead": return [0.0, 1, 0]
 		if a.state == "saved": return [a.health, 0, 1]
@@ -303,7 +303,14 @@ func _ready() -> void:
 	res = await drop(a, nest.c, 24.0, "")
 	ok("24 m hurts but does not kill (%.1f left)" % res[0], res[0] > 0.5 and res[0] < 4.0 and res[1] == 0)
 	res = await drop(a, nest.c, 24.0, "dash")
-	ok("a dash cancels the same fall (%.1f left)" % res[0], res[0] > 4.0)
+	ok("a dash makes the same fall free (%.1f left)" % res[0], res[0] > 4.9)
+	res = await drop(a, nest.c, 24.0, "late")
+	ok("a late dash pays in speed", a.rush_t > 1.0 and a.msg == "CLEAN BREAK")
+	res = await drop(a, nest.c, 32.0, "dash")
+	ok("a dash does not make 32 m free (%.1f left)" % res[0], res[0] < 3.1)
+	res = await drop(a, nest.c, 44.0, "dash")
+	ok("44 m kills even with a dash", res[1] == 1)
+	await wait(60)
 	res = await drop(a, nest.c, 38.0, "")
 	await wait(3)
 	ok("38 m kills, and the racer is hidden", res[1] == 1 and not a.rig.visible)

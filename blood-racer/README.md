@@ -7,7 +7,7 @@ First steps are taught once. Each level teaches one move before it starts (dash,
 X on the level select practises a learnt move.
 
 Controller: left stick run, right stick look (click it to face the next landing), A jump, X strike (homes in on bats, gazers and ticks),
-B / RB / right trigger dash, again for the swirl, LB / left trigger slam, Y open, give or buy, Start pause.
+B / RB / right trigger dash, again for the swirl (each dash in the air takes 10 m off the fall, a late one lands you running), LB / left trigger slam, Y open, give or buy, Start pause.
 Keyboard: WASD + mouse, Space jump, F or left click strike, Shift or right click dash, C slam, E use, Q face next, Esc pause.
 Second keyboard player: arrows + numpad 0 jump, 1 strike, 2 dash, 6 slam, 3 use, 5 face next. F11 full screen, F2 picture, F3 frame rate.
 D and L held together: developer panel (frame times, draw calls, racer state; number keys open levels, skip, save the numbers to `user://numbers.txt`).
@@ -26,6 +26,7 @@ Sounds and music are made by `tools/make_sounds.py`; after changing them run `go
 Tests (add `--headless --path . --fixed-fps 60` before `--`; they use controller events):
 - `-- --test=rules --map=5 --seed=3 --moves=all --order=steps,pole,altar,fork,bats,fight,puff,sweep,gaze,plunge,chain` movement, enemies, items, pairings
 - `-- --test=bots --map=0..5 --moves=all [--route=fast] [--players=4] --max=220` bots play a whole run; fast takes the drop lines
+- `-- --test=bots --map=0 --moves=all --skip=33` bots fall as far as they can each time, to see how much of a level can be missed
 - `-- --test=bots --lesson=starter|dash|strike|swirl|slam|pole` bots play one lesson
 - `-- --test=layout --map=0 --count=40` checks wells without playing; `-- --test=menus` walks the menus
 - `-- --test=tour --map=0 --at=6,12 --dir=/tmp` pictures of a bot race (needs a display)

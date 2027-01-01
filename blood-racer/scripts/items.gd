@@ -18,7 +18,7 @@ const LIST := {
 	"LONG HOOK": [0, "+4 m strike reach"],
 	"BIG HEART": [0, "one more heart"],
 	"DOUBLE JUMP": [1, "one more jump in the air"],
-	"SECOND DASH": [1, "one more dash in the air"],
+	"SECOND DASH": [1, "one more dash in the air, each worth 10 m"],
 	"WIDE SLAM": [1, "+2.5 m slam"],
 	"BLOOD RUSH": [1, "+15% speed for 3 s after a kill"],
 	"RICOCHET": [1, "a strike jumps to one more target"],

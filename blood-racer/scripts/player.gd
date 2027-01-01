@@ -15,12 +15,14 @@ const DASH_WAIT := 0.8
 const TANK_FULL := 40.0
 const HEARTS := 5
 const SAFE_FALL := 16.0      # metres you can drop for free
-const FALL_STEP := 3.5       # every this many metres past that costs one heart
+const DASH_SOFT := 10.0      # metres each dash in the air takes off the fall, whenever it is used
+const CLEAN := 0.85          # dash this late before a landing that would have hurt and it pays in speed
+const FALL_STEP := 2.5       # every this many metres past that costs one heart
 const MAX_FALL := 30.0
 const SWIRL_TIME := 0.42
 const SWIRL := 11.0         # forward and up at once: 45 degrees
 const TOP := 12.0           # nothing makes running faster than this
-const LOST := 48.0           # fall further than this past your last footing and the well takes you, dash or no dash
+const LOST := 48.0           # fall further than this past your last footing and the well takes you, whatever you do
 const SLAM_SPEED := 42.0
 const STRIKE := 12.0         # how far a swing can home in
 const ZIP_SPEED := 30.0
@@ -34,7 +36,9 @@ var state := "run"       # run, zip (pulled to a struck enemy), chain, saved (de
 var health := float(HEARTS)
 var max_health := float(HEARTS)
 var bite_cd := 0.0
-var fall_from := 0.0     # height the current fall is measured from; dash and double jump reset it
+var fall_from := 0.0     # height the current fall is measured from; a double jump, a ring or anything you hit or grab resets it
+var soft := 0.0          # metres taken off this fall by dashes
+var broke_t := 0.0       # seconds since the last of them
 var air_dashes := 1
 var swirls := 1          # the second dash: once per flight
 var swirl_t := 0.0
@@ -357,6 +361,7 @@ func killed(worth: float) -> void:
 		dash_cd = 0.0
 
 func _refill() -> void:
+	soft = 0.0
 	air_dashes = 1 + n("SECOND DASH")
 	swirls = 1
 	air_jumps = n("DOUBLE JUMP")
@@ -415,10 +420,21 @@ func fall_damage(metres: float) -> int:
 	var safe := SAFE_FALL + 5.0 * n("IRON KNEES")
 	return 0 if metres <= safe else ceili((metres - safe) / FALL_STEP)
 
+# Metres that count if the fall ends at this height.
+func counted(y: float) -> float:
+	return maxf(fall_from, global_position.y) - y - soft
+
 # Any landing. gain = hearts earned by the slam that just hit. Half a heart or more saves you from a deadly fall.
 func land_hit(gain: float) -> void:
 	var far := fall_from - global_position.y
-	var dmg := fall_damage(far)
+	var dmg := fall_damage(far - soft)
+	if dmg == 0 and soft > 0.0 and broke_t < CLEAN and fall_damage(far) > 0:
+		say("CLEAN BREAK")
+		add_flow()
+		_rush(0.35, 2.5)
+		game.audio.play("ring", 1.2)
+		game.blood.sparks(global_position, 12, Kit.RED)
+	soft = 0.0
 	fall_from = global_position.y
 	if far > 6.0:
 		game.audio.play("land", 1.0, clampf(far / 16.0, 0.3, 1.0))
@@ -658,6 +674,7 @@ func _run(dt: float, stick: Vector2, dash: bool) -> void:
 		facing = lerp_angle(facing, atan2(-want.x, -want.z), 16.0 * dt)
 	if not on:
 		fall_from = maxf(fall_from, global_position.y)
+	broke_t += dt
 	if slam > 0.0:
 		dash = dash and air_dashes > 0  # a dash also breaks out of a slam
 	if dash and game.can("dash"):
@@ -665,9 +682,10 @@ func _run(dt: float, stick: Vector2, dash: bool) -> void:
 		if dash_cd <= 0.0 and (on or air_dashes > 0):
 			if not on:
 				air_dashes -= 1
+				soft += DASH_SOFT
+				broke_t = 0.0
 			slam = 0.0
 			swirl_t = 0.0
-			fall_from = global_position.y
 			dash_t = DASH_TIME * (1.0 + 0.4 * minf(n("GHOST SKIN"), 1.0))
 			dash_cd = 0.0 if pair("PERPETUAL") else DASH_WAIT
 			shake_off()
@@ -700,8 +718,7 @@ func _run(dt: float, stick: Vector2, dash: bool) -> void:
 				_slam_hit(want)
 				return
 	elif swirl_t > 0.0:
-		swirl_t -= dt
-		fall_from = global_position.y
+		swirl_t -= dt   # height, not a softer fall
 		velocity.y = SWIRL if swirl_t > 0.0 else 5.0
 		if Engine.get_physics_frames() % 2 == 0:
 			var a := swirl_t / SWIRL_TIME * TAU * 2.0
@@ -709,7 +726,6 @@ func _run(dt: float, stick: Vector2, dash: bool) -> void:
 	elif dash_t > 0.0:
 		dash_t -= dt
 		velocity.y = 0.0
-		fall_from = global_position.y
 		if dash_t <= 0.0:
 			velocity = velocity.limit_length(top_speed() * 1.35)
 	else:
@@ -1081,7 +1097,7 @@ func _animate(dt: float) -> void:
 	fill.scale.y = clampf(blood / TANK_FULL, 0.02, 1.0)
 	# Landing marker: dark = safe, amber = will hurt, magenta = will kill (red is kept for blood) at your current health.
 	var hit := _floor_below(90.0)
-	var dmg := 0 if hit.is_empty() else fall_damage(maxf(fall_from, global_position.y) - hit.position.y)
+	var dmg := 0 if hit.is_empty() else fall_damage(counted(hit.position.y))
 	var kind := 0 if dmg == 0 or is_on_floor() or state in ["chain", "pole", "hang"] else (1 if dmg < health - 0.01 else 2)
 	for i in 3:
 		marks[i].visible = not hit.is_empty() and i == kind

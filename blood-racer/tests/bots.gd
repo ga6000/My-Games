@@ -21,6 +21,10 @@ var fast := false            # --route=fast: take the drop lines
 var was_zip := [false, false, false, false]
 var many := 2
 var quiet := false
+var skip := 0.0              # --skip=48: always fall to the lowest footing within so many metres, to see how much of a level can be missed
+var aim := [-1, -1, -1, -1]
+var touched := [0, 0, 0, 0]
+var was_on := [true, true, true, true]
 var air := [0, 0, 0, 0]       # ticks since leaving the ground
 var learnt := []
 var stuck := [0, 0, 0, 0]
@@ -29,6 +33,7 @@ func _ready() -> void:
 	g = get_parent()
 	many = int(g.args.get("players", "1" if g.args.has("solo") else str(many)))
 	seed(int(g.args.get("luck", "3")))
+	skip = float(g.args.get("skip", "0"))
 	fast = g.args.get("route", "safe") == "fast"
 
 func btn(d: int, b: int, on: bool) -> void:
@@ -77,10 +82,35 @@ func _physics_process(dt: float) -> void:
 		get_tree().quit(0)
 	if g.stage > int(g.args.get("stages", "3")) or g.phase == "over" and g.phase_t > 4.0 or t > float(g.args.get("max", "120")):
 		print("RUN map=%s route=%s totals=%s lines=%d strikes=%d pairs=%s gathered=%s" % [g.Maps.LIST[g.map_i].name, "fast" if fast else "safe", g.players.map(func(p): return snappedf(p.total, 0.1)), lines_done, strikes, g.players.map(func(p): return p.pairs), g.players.map(func(p): return [p.gathered, p.top_flow, p.stars])])
+		if skip > 0.0: print("SKIP %s: landed on %s footings in all, last stage has %d" % [g.Maps.LIST[g.map_i].name, touched, g.track.spine.size()])
 		print("END t=%.1f stage=%d falls=%s chain_frames=%s finish=%s peak_tick_ms=%.2f" % [t, g.stage, falls, chained, ft, peak])
 		hive.sort(); ticks.sort()
 		print("COST hive ms p50 %.2f p99 %.2f max %.2f | whole tick p50 %.2f p95 %.2f p99 %.2f" % [hive[hive.size() / 2], hive[int(hive.size() * 0.99)], hive[-1], ticks[ticks.size() / 2], ticks[int(ticks.size() * 0.95)], ticks[int(ticks.size() * 0.99)]])
 		get_tree().quit(0)
+
+# What landing at height y would cost right now.
+func cost(p: Node3D, y: float) -> int:
+	return p.fall_damage(p.counted(y)) if p.has_method("counted") else p.fall_damage(p.fall_from - y)
+
+# The lowest footing that can be fallen to from here with nothing in the way: run off the edge, then drop.
+func lowest(p: Node3D) -> int:
+	var sp: Array = g.track.spine
+	var a := p.global_position
+	for j in range(sp.size() - 1, p.next_i, -1):
+		if sp[j].mover or sp[j].chain >= 0 or a.y - sp[j].p.y > skip or a.y - sp[j].p.y < 4.0: continue
+		var to: Vector3 = sp[j].p - a
+		var h := -to.y
+		to.y = 0
+		var at := a + Vector3(0, 0.8, 0)
+		var hit := {}
+		for s in 40:
+			var tt := (s + 1) * 0.08
+			var on := a + to.limit_length(minf(8.5 * tt, to.length())) + Vector3(0, 0.8 - 13.5 * maxf(tt - 0.35, 0.0) * minf(tt, 1.1), 0)
+			hit = g.world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at, on, 1))
+			if not hit.is_empty(): break
+			at = on
+		if not hit.is_empty() and absf(hit.position.y - sp[j].p.y) < 1.0: return j
+	return -1
 
 func drive(p: Node3D, d: int) -> void:
 	var dead: bool = p.state == "dead"
@@ -102,6 +132,13 @@ func drive(p: Node3D, d: int) -> void:
 		goal = ch.a + g.track.chain_dir(ch, 0.0) * 0.5
 	elif sp[i].mover: goal = sp[i].mover.global_position
 	elif i < sp.size() - 1 and on_line[d] == null: goal += Basis(Vector3.UP, sp[i].yaw) * Vector3((d % 2 * 2 - 1) * 0.3, 0, 0)
+	if skip > 0.0 and p.finished == 0.0:
+		if on and not was_on[d]: touched[d] += 1
+		if on and not was_on[d] or aim[d] < 0 and on and Engine.get_physics_frames() % 10 == 0 or dead: aim[d] = -1 if dead else lowest(p)
+		was_on[d] = on
+		if aim[d] >= 0:
+			i = aim[d]
+			goal = sp[i].p
 	# On a drop line: walk to the lip, step off, then steer for each ring in turn.
 	if fast:
 		if on and on_line[d] != null and at.y < on_line[d].lip.y - 8.0:
@@ -142,16 +179,17 @@ func drive(p: Node3D, d: int) -> void:
 	var slam := false
 	if not on and p.state == "run" and p.velocity.y < -8:
 		var hit: Dictionary = p._floor_below(90.0)
-		if not hit.is_empty() and p.fall_damage(p.fall_from - hit.position.y) > 0:
+		if not hit.is_empty() and cost(p, hit.position.y) > 0:
 			var h: float = at.y - hit.position.y
 			var over := false
 			for n in g.track.swarm.nests:
 				if absf(hit.position.y - n.c.y) < 1.0 and Vector2(at.x - n.c.x, at.z - n.c.z).length() < n.r: over = true
-			if (d % 2 == 1 or sp[i].need == "slam") and over and g.can("slam") and on_line[d] == null: slam = h < 22.0
+			if skip > 0.0: dash = p.fall_from - at.y > 14.0 and Engine.get_physics_frames() % 8 < 4
+			elif (d % 2 == 1 or sp[i].need == "slam") and over and g.can("slam") and on_line[d] == null: slam = h < 22.0
 			elif on_line[d] == null and g.can("dash"): dash = h < 13.0 and to.length() > 2.0 or h < 5.0
 	# The moves a footing needs.
 	air[d] = 0 if on or p.state != "run" else air[d] + 1
-	var need: String = sp[i].need if on_line[d] == null else ""
+	var need: String = sp[i].need if on_line[d] == null and aim[d] < 0 else ""
 	var pole := {}
 	if need == "pole":
 		for q in g.track.poles:
@@ -186,7 +224,7 @@ func drive(p: Node3D, d: int) -> void:
 	btn(d, JOY_BUTTON_X, ((near or hit) and p.slash_cd <= 0.0) and Engine.get_physics_frames() % 4 < 2)
 	btn(d, JOY_BUTTON_LEFT_SHOULDER, slam)
 	btn(d, JOY_BUTTON_B, dash)
-	btn(d, JOY_BUTTON_A, (edge and go and (goal.y > at.y - 9.0 or need in ["dash", "pole"]) and not (need == "dash" and at.y - goal.y > 9.0) and on_line[d] == null) or (not on and p.velocity.y > 0.5 and p.state == "run") or (p.state == "hang" and p.hang_t > 0.2 and Engine.get_physics_frames() % 10 < 5))
+	btn(d, JOY_BUTTON_A, (edge and go and aim[d] < 0 and (goal.y > at.y - 9.0 or need in ["dash", "pole"]) and not (need == "dash" and at.y - goal.y > 9.0) and on_line[d] == null) or (not on and p.velocity.y > 0.5 and p.state == "run") or (p.state == "hang" and p.hang_t > 0.2 and Engine.get_physics_frames() % 10 < 5))
 	if g.args.has("trace") and d == int(g.args.get("who", "0")) and t > float(g.args.trace) and t < float(g.args.trace) + 3.0 and Engine.get_physics_frames() % 4 == 0:
 		print("%.2f %s i%d need=%s at%s v%s goal%s stick%s dash%s dt%.2f sw%d/%.2f slam%.2f wall%s lock=%s cd%.2f" % [t, p.state, i, need, at.snappedf(0.1), p.velocity.snappedf(0.1), goal.snappedf(0.1), s.snappedf(0.1), dash, p.dash_t, p.swirls, p.swirl_t, p.slam, p.is_on_wall(), p.lock.mid() if is_instance_valid(p.lock) else null, p.slash_cd])
 	btn(d, JOY_BUTTON_Y, g.prompt(p) != "" and Engine.get_physics_frames() % 20 < 10)

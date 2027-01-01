@@ -128,7 +128,7 @@ func _draw() -> void:
 	for p in game.players:
 		line.call(y, "player %d" % (p.id + 1), "%s  %.1f m/s  up %.1f" % [p.state, Vector2(p.velocity.x, p.velocity.z).length(), p.velocity.y])
 		y += 18
-		line.call(y, "", "at %s  fell %.1f m" % [p.global_position.round(), maxf(p.fall_from - p.global_position.y, 0.0)])
+		line.call(y, "", "at %s  fell %.1f m, %.0f forgiven" % [p.global_position.round(), maxf(p.fall_from - p.global_position.y, 0.0), p.soft])
 		y += 18
 		line.call(y, "", "dash %d %.1fs  swirl %d  streak %d  step %d/%d" % [p.air_dashes, p.dash_cd, p.swirls, p.flow, p.next_i, game.track.spine.size()])
 		y += 20
