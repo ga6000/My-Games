@@ -18,10 +18,10 @@ func _physics_process(_dt: float) -> void:
 	if f == 1:
 		var nest: Dictionary = g.track.swarm.nests[0]
 		a.global_position = nest.c + Vector3(-1.0, 24, 3)
-		a.fall_from = nest.c.y + 38
+		a.fall_from = nest.c.y + 38; a.drop_from = nest.c.y + 38; a.pitch = -0.75
 		a.velocity = Vector3(0, -20, 0)
 		b.global_position = nest.c + Vector3(1.5, 10, 1.5)
-		b.fall_from = nest.c.y + 38
+		b.fall_from = nest.c.y + 38; b.drop_from = nest.c.y + 38
 	if f == 5:
 		a.blood = 26; b.blood = 11; a.health = 3.0; b.health = 1.6
 		a.items = ["DOUBLE JUMP", "SLAM"] as Array[String]

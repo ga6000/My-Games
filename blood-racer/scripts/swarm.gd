@@ -13,15 +13,20 @@ var yaw := PackedFloat32Array()
 var gone := PackedFloat32Array()   # above 0 = dead, counting down
 var grow := PackedFloat32Array()   # 0..1 size while crawling out
 var fresh := PackedByteArray()     # still carries blood
-var nests: Array[Dictionary] = []  # {c, hx, hz, a, b}: squirmers a..b live on this slab
+var nests: Array[Dictionary] = []  # {c, r, a, b}: squirmers a..b live on this round floor
 var mm := MultiMesh.new()
 var frame := 0
 var cost_us := 0           # how long the last tick took, for the F3 readout
 
-func add_nest(c: Vector3, w: float, d: float, n: int) -> void:
-	nests.append({c = c, hx = w * 0.5 - 0.6, hz = d * 0.5 - 0.6, a = pos.size(), b = pos.size() + n})
+func _spot(n: Dictionary) -> Vector3:
+	var a := randf() * TAU
+	return n.c + Vector3(cos(a), 0, sin(a)) * sqrt(randf()) * n.r
+
+func add_nest(c: Vector3, radius: float, n: int) -> void:
+	var nest := {c = c, r = radius - 0.7, a = pos.size(), b = pos.size() + n}
+	nests.append(nest)
 	for i in n:
-		pos.append(c + Vector3(randf_range(-1, 1) * (w * 0.5 - 0.7), 0, randf_range(-1, 1) * (d * 0.5 - 0.7)))
+		pos.append(_spot(nest))
 		vel.append(Vector3.ZERO)
 		yaw.append(randf() * TAU)
 		gone.append(0.0)
@@ -65,7 +70,7 @@ void fragment() { ALBEDO = COLOR.rgb; }
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.custom_aabb = AABB(Vector3(-500, -900, -1500), Vector3(1000, 1000, 2000))
+	mi.custom_aabb = AABB(Vector3(-40, -400, -40), Vector3(80, 420, 80))
 	add_child(mi)
 
 func _place(i: int) -> void:
@@ -88,7 +93,7 @@ func _step(dt: float) -> void:
 			var d: Vector3 = p.global_position - n.c
 			if d.length() < 65.0:
 				awake = true
-			if p.state == "dead" or p.finished > 0.0 or absf(d.x) > n.hx + 4 or absf(d.z) > n.hz + 6 or d.y < -1.5:
+			if p.state == "dead" or p.finished > 0.0 or Vector2(d.x, d.z).length() > n.r + 4 or d.y < -1.5:
 				continue
 			if d.length() < pd:
 				pd = d.length()
@@ -100,7 +105,7 @@ func _step(dt: float) -> void:
 				gone[i] -= dt2
 				if gone[i] <= 0.0:
 					grow[i] = 0.0
-					pos[i] = n.c + Vector3(randf_range(-1, 1) * n.hx, 0, randf_range(-1, 1) * n.hz)
+					pos[i] = _spot(n)
 				else:
 					continue
 			grow[i] = minf(grow[i] + dt2 * 2.0, 1.0)
@@ -120,10 +125,7 @@ func _step(dt: float) -> void:
 				vel[i] = vel[i].lerp(aim.limit_length(1.0) * (sp if prey else 1.2), 0.55)
 				if vel[i].length_squared() > 0.1:
 					yaw[i] = lerp_angle(yaw[i], atan2(-vel[i].x, -vel[i].z), 0.6)
-			var q := pos[i] + vel[i] * dt2
-			q.x = clampf(q.x, n.c.x - n.hx, n.c.x + n.hx)
-			q.z = clampf(q.z, n.c.z - n.hz, n.c.z + n.hz)
-			pos[i] = q
+			pos[i] = n.c + (pos[i] + vel[i] * dt2 - n.c).limit_length(n.r)
 			_place(i)
 		for p in game.players:
 			if p.state == "run" and p.bite_cd <= 0.0 and p.hurt_t <= 0.0 and p.dash_t <= 0.0 and absf(p.global_position.y - n.c.y) < 0.7:
@@ -136,7 +138,7 @@ func _step(dt: float) -> void:
 func kill(p: Vector3, r: float, f := Vector3.ZERO) -> int:
 	var c := 0
 	for n in nests:
-		if absf(p.y - n.c.y) > 3.0 or absf(p.x - n.c.x) > n.hx + r or absf(p.z - n.c.z) > n.hz + r:
+		if absf(p.y - n.c.y) > 3.0 or Vector2(p.x - n.c.x, p.z - n.c.z).length() > n.r + r:
 			continue
 		for i in range(n.a, n.b):
 			if gone[i] > 0.0:

@@ -8,7 +8,10 @@ func _ready() -> void:
 	g = get_parent()
 	for i in 8: await get_tree().process_frame
 	await snap("1title")
-	g.join(0); g.join(1)
+	g.join(0); g.count = 0.0
+	for i in 20: await get_tree().process_frame
+	await snap("1solo")
+	g.join(1)
 	g.racing = true
 	var a: Node = g.players[0]
 	var b: Node = g.players[1]

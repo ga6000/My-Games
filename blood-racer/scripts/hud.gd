@@ -69,8 +69,8 @@ func _draw() -> void:
 	var n: int = game.players.size()
 	if n == 0:
 		text(Vector2(size.x / 2, size.y * 0.36), "BLOOD RACER", 48, Color("ff2440"), 1)
-		text(Vector2(size.x / 2, size.y * 0.47), "PRESS A TO RUN", 20, Kit.BONE, 1)
-		text(Vector2(size.x / 2, size.y - 96), "A JUMP    B DASH    X SLASH, SLAM IN THE AIR    Y USE", 12, Kit.BONE, 1)
+		text(Vector2(size.x / 2, size.y * 0.47), "PRESS A TO DROP IN", 20, Kit.BONE, 1)
+		text(Vector2(size.x / 2, size.y - 96), "RIGHT STICK LOOK    A JUMP    B DASH    X SLASH, SLAM IN THE AIR    Y USE", 12, Kit.BONE, 1)
 		text(Vector2(size.x / 2, size.y - 66), "A DASH STOPS A FALL.  KILLS HEAL.  SLAM THE HIVE TO CHEAT DEATH.", 12, Color("ffd35c"), 1)
 		return
 	for p in game.players:
@@ -103,14 +103,15 @@ func _draw() -> void:
 		for p in game.players:
 			panel(p, game.views[p.id].box.get_global_rect())
 		return
-	# One course line along the bottom with both racers on it.
-	var a := Vector2(size.x * 0.25, size.y - 30)
-	var b := Vector2(size.x * 0.75, size.y - 30)
+	# One depth line down the middle (or the right edge when alone) with both racers on it.
+	var x := size.x * 0.5 if n == 2 else size.x - 26.0
+	var a := Vector2(x, size.y * 0.2)
+	var b := Vector2(x, size.y * 0.8)
 	draw_line(a, b, Color("120d1c"), 10)
 	draw_line(a, b, Kit.TRIM, 4)
-	var total: float = game.track.dist[-1]
+	draw_rect(Rect2(b - Vector2(9, 3), Vector2(18, 6)), Color("ff2440"))
 	for p in game.players:
-		var q := a.lerp(b, clampf(p.progress / total, 0, 1))
+		var q := a.lerp(b, clampf(p.global_position.y / game.track.bottom, 0, 1)) + Vector2((p.id * 2 - 1) * 9 if n == 2 else 0, 0)
 		draw_rect(Rect2(q - Vector2(8, 8), Vector2(16, 16)), Color("120d1c"))
 		draw_rect(Rect2(q - Vector2(6, 6), Vector2(12, 12)), Kit.P_COLORS[p.id])
 	if n == 1:
@@ -120,4 +121,4 @@ func _draw() -> void:
 	if not game.racing:
 		text(size * 0.5 + Vector2(0, -60), str(ceili(game.count)), 72, Kit.BONE, 1)
 	elif game.time < 0.8:
-		text(size * 0.5 + Vector2(0, -60), "RUN", 60, Color("ff2440"), 1)
+		text(size * 0.5 + Vector2(0, -60), "DROP", 60, Color("ff2440"), 1)

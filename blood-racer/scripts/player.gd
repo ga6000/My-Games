@@ -2,20 +2,20 @@ extends CharacterBody3D
 # One racer: run, jump, dash, slash, slide on chains. Reads one controller (or a keyboard half).
 const Kit := preload("res://scripts/kit.gd")
 
-const RUN := 9.0
-const JUMP := 11.8
-const GRAV_UP := 30.0
-const GRAV_DOWN := 40.0
-const COYOTE := 0.10     # can still jump this long after leaving a ledge
-const BUFFER := 0.12     # a jump pressed this early still counts on landing
-const DASH_SPEED := 19.0
-const DASH_TIME := 0.16
+const RUN := 7.8
+const JUMP := 10.2
+const GRAV := 27.0
+const COYOTE := 0.13     # can still jump this long after leaving a ledge
+const BUFFER := 0.14     # a jump pressed this early still counts on landing
+const DASH_SPEED := 16.0
+const DASH_TIME := 0.18
 const DASH_WAIT := 0.8
 const TANK_FULL := 40.0
 const HEARTS := 5
 const SAFE_FALL := 16.0      # metres you can drop for free
 const FALL_STEP := 3.5       # every this many metres past that costs one heart
-const MAX_FALL := 38.0
+const MAX_FALL := 36.0
+const LOST := 48.0           # fall further than this past your last footing and the well takes you, dash or no dash
 const SLAM_SPEED := 46.0
 
 var game: Node
@@ -29,7 +29,6 @@ var fall_from := 0.0     # height the current fall is measured from; dash and do
 var air_dashes := 1
 var slam := 0.0          # above 0 while slamming
 var saved_t := 0.0
-var look_down := 0.0     # 0 = level camera, 1 = looking down the shaft
 var saves := 0
 var blood := 0
 var items: Array[String] = []
@@ -37,13 +36,17 @@ var magnet := 2.6
 var place := 1
 var progress := 0.0
 var finished := 0.0
-var heading := 0.0       # camera direction, follows the course
-var look_off := 0.0
+var yaw := 0.0           # the camera belongs to the player: right stick or mouse turns it, nothing else takes it over
+var pitch := -0.5
+var tilt := 0.0          # a little extra down-look while falling fast
+var drop_from := 0.0     # height of the last footing
+var next_i := 1          # the next landing on the path
 var facing := 0.0
 var safe_i := 0
 var last_ground := Vector3.ZERO
 var coyote := 0.0
 var buffer := 0.0
+var jumped := false      # rising from a jump, so letting go cuts it short
 var air_jumps := 0
 var dash_t := 0.0
 var dash_cd := 0.0
@@ -71,6 +74,7 @@ var legs: Array[Node3D] = []
 var arms: Array[Node3D] = []
 var fill: MeshInstance3D
 var arc: MeshInstance3D
+var guide: MeshInstance3D    # gold chevrons over the next landing, drawn only in this racer's view
 var marks: Array[MeshInstance3D] = []  # landing marker: safe, hurts, deadly
 
 func _ready() -> void:
@@ -114,6 +118,8 @@ func _build_rig() -> void:
 		legs.append(_limb(Vector3(x, 0.72, 0), Vector3(0.22, 0.72, 0.24), dark, Kit.BONE, m))
 	for x in [-0.44, 0.44]:
 		arms.append(_limb(Vector3(x, 1.36, 0), Vector3(0.17, 0.62, 0.19), c.darkened(0.25), Kit.BONE, m))
+	for m2: MeshInstance3D in rig.find_children("*", "MeshInstance3D", true, false):
+		m2.visibility_range_begin = 2.2  # a racer right up against a camera is not drawn in that view
 	var a := Kit.new()
 	for i in 9:
 		var g := lerpf(-1.25, 1.25, i / 8.0)
@@ -131,8 +137,22 @@ func _build_rig() -> void:
 				q.box(Vector3(cos(g), 0, sin(g)) * 1.25, Vector3(0.18, 0.01, 0.75), col, 1, 1, Basis(Vector3.UP, -g))
 		var mk := Kit.inst(self, q.mesh(Kit.mat(false, marks.is_empty())))
 		mk.top_level = true
+		mk.layers = 2 << id
 		mk.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		marks.append(mk)
+
+	var g := Kit.new()
+	for i in 2:
+		for x in [-1.0, 1.0]:
+			for r in 2:
+				g.box(Basis(Vector3.UP, r * PI / 2) * Vector3(x * 0.3, i * 0.6, 0), Vector3(0.85, 0.22, 0.22), Color("ffd35c"), 1, 1, Basis(Vector3.UP, r * PI / 2) * Basis(Vector3(0, 0, 1), x * 0.75))
+	var gm := Kit.mat(false, false)
+	gm.no_depth_test = true
+	gm.render_priority = 5
+	guide = Kit.inst(self, g.mesh(gm))
+	guide.top_level = true
+	guide.layers = 2 << id
+	guide.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 func _limb(p: Vector3, size: Vector3, c: Color, tip: Color, m: Material) -> Node3D:
 	var k := Kit.new()
@@ -156,6 +176,45 @@ func _stick() -> Vector2:
 	v.y = float(Input.is_physical_key_pressed(ks[3])) - float(Input.is_physical_key_pressed(ks[2]))
 	return v.limit_length(1.0)
 
+# --- looking -------------------------------------------------------------
+func _process(dt: float) -> void:
+	if state != "dead" and game.phase == "race":
+		var look := Vector2.ZERO
+		if device >= 0:
+			look = Vector2(Input.get_joy_axis(device, JOY_AXIS_RIGHT_X), Input.get_joy_axis(device, JOY_AXIS_RIGHT_Y))
+			var l := look.length()
+			look = Vector2.ZERO if l < 0.15 else look / l * pow(minf((l - 0.15) / 0.8, 1.0), 2.0)
+		yaw -= look.x * 3.5 * dt
+		pitch -= look.y * 2.5 * dt
+		if look == Vector2.ZERO and device != -1 and game.racing:
+			yaw -= _stick().x * (1.9 if device == -2 else 0.7) * dt  # running sideways eases the view round
+		pitch = clampf(pitch, -1.45, 0.7)
+	var fast := clampf((-velocity.y - 11.0) / 18.0, 0.0, 1.0) if state == "run" else 0.0
+	tilt = move_toward(tilt, fast * 0.42, dt * 0.9)
+	if guide:
+		var tr: Node3D = game.track
+		var sp: Dictionary = tr.spine[clampi(next_i, 0, tr.spine.size() - 1)]
+		var p: Vector3 = sp.p
+		if sp.mover:
+			p = sp.mover.global_position
+		elif sp.chain >= 0:
+			p = tr.chains[mini(sp.chain + id, tr.chains.size() - 1)].a - Vector3(0, 1.6, 0)
+		guide.visible = state != "dead" and finished == 0.0 and game.phase == "race"
+		guide.global_position = p + Vector3(0, 2.0 + sin(Time.get_ticks_msec() * 0.005) * 0.25, 0)
+		guide.scale = Vector3.ONE * clampf(p.distance_to(global_position) * 0.07, 0.6, 2.2)
+
+func mouse_look(d: Vector2) -> void:
+	yaw -= d.x * 0.0028
+	pitch = clampf(pitch - d.y * 0.0028, -1.45, 0.7)
+
+# Face the next landing: on spawning, or when the player asks for it.
+func face_next() -> void:
+	var tr: Node3D = game.track
+	var d: Vector3 = tr.spine[clampi(next_i, 0, tr.spine.size() - 1)].p - global_position
+	if Vector2(d.x, d.z).length() > 0.5:
+		yaw = atan2(-d.x, -d.z)
+	pitch = -0.5
+
 func _held(b: String) -> bool:
 	if device >= 0:
 		match b:
@@ -163,7 +222,11 @@ func _held(b: String) -> bool:
 			"slash": return Input.is_joy_button_pressed(device, JOY_BUTTON_X)
 			"dash": return Input.is_joy_button_pressed(device, JOY_BUTTON_B) or Input.get_joy_axis(device, JOY_AXIS_TRIGGER_RIGHT) > 0.5
 			"use": return Input.is_joy_button_pressed(device, JOY_BUTTON_Y)
-	var keys := {"jump": KEY_SPACE, "slash": KEY_F, "dash": KEY_SHIFT, "use": KEY_E} if device == -1 else {"jump": KEY_KP_0, "slash": KEY_KP_1, "dash": KEY_KP_2, "use": KEY_KP_3}
+			"face": return Input.is_joy_button_pressed(device, JOY_BUTTON_RIGHT_STICK)
+	if device == -1 and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if b == "slash" and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or b == "dash" and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			return true
+	var keys := {"jump": KEY_SPACE, "slash": KEY_F, "dash": KEY_SHIFT, "use": KEY_E, "face": KEY_Q} if device == -1 else {"jump": KEY_KP_0, "slash": KEY_KP_1, "dash": KEY_KP_2, "use": KEY_KP_3, "face": KEY_KP_5}
 	return Input.is_physical_key_pressed(keys[b])
 
 func _pressed(b: String) -> bool:
@@ -262,14 +325,25 @@ func give(item: String) -> void:
 	say(item)
 	rumble(0.4, 0.2)
 
+# Stand on a path point, side by side at the start and one behind the other elsewhere (beams are narrow).
+func spawn_on(i: int) -> void:
+	var s: Dictionary = game.track.spine[i]
+	var b := Basis(Vector3.UP, s.yaw)
+	spawn_at(s.p + b * (Vector3((id * 2 - 1) * 1.1, 0, 1.0) if i == 0 else Vector3(0, 0, (id * 2 - 1) * 0.9)))
+	next_i = mini(i + 1, game.track.spine.size() - 1)
+	face_next()
+	facing = yaw
+
 func spawn_at(p: Vector3) -> void:
-	global_position = p + Vector3((id * 2 - 1) * 0.9, 0.1, 0)
+	global_position = p + Vector3(0, 0.1, 0)
 	velocity = Vector3.ZERO
 	dash_t = 0.0
 	buffer = 0.0
 	state = "run"
 	last_ground = p
 	fall_from = p.y
+	drop_from = p.y
+	tilt = 0.0
 	slam = 0.0
 	health = maxf(health, 1.0)
 	rig.visible = true
@@ -308,6 +382,8 @@ func _physics_process(dt: float) -> void:
 	var slash := _pressed("slash")
 	var dash := _pressed("dash")
 	var use := _pressed("use")
+	if _pressed("face"):
+		face_next()
 	var stick := _stick()
 	for n in ["dash_cd", "slash_cd", "slash_t", "hurt_t", "chain_cd", "msg_t", "bite_cd", "coyote", "buffer"]:
 		set(n, maxf(get(n) - dt, 0.0))
@@ -315,11 +391,6 @@ func _physics_process(dt: float) -> void:
 	var loc: Dictionary = track.locate(global_position)
 	progress = loc.d
 	var sp: Array = track.spine
-	var dir: Vector3 = sp[mini(loc.i + 2, sp.size() - 1)].p - sp[loc.i].p
-	heading = lerp_angle(heading, clampf(atan2(-dir.x, -dir.z), -0.6, 0.6), 2.5 * dt)
-	if device >= 0:
-		var rx := Input.get_joy_axis(device, JOY_AXIS_RIGHT_X)
-		look_off = lerpf(look_off, (-rx * 1.3 if absf(rx) > 0.2 else 0.0), 6.0 * dt)
 	if not game.racing or finished > 0.0:
 		stick = Vector2.ZERO
 		jump = false
@@ -330,7 +401,7 @@ func _physics_process(dt: float) -> void:
 		dead_t -= dt
 		if dead_t <= 0.0:
 			health = max_health
-			spawn_at(sp[safe_i].p)
+			spawn_on(safe_i)
 		return
 	if state == "saved":
 		saved_t -= dt
@@ -370,15 +441,21 @@ func _physics_process(dt: float) -> void:
 				say("+1 HEART")
 			else:
 				give(u.kind)
-	var low: float = minf(sp[loc.i].p.y, sp[mini(loc.i + 2, sp.size() - 1)].p.y)
-	if state == "run" and global_position.y < low - 6.0 and _floor_below(90.0).is_empty():
+	# Kept inside the well by its round wall.
+	var flat := Vector2(global_position.x, global_position.z)
+	if flat.length() > track.WALL - 1.3:
+		flat = flat.normalized() * (track.WALL - 1.3)
+		global_position = Vector3(flat.x, global_position.y, flat.y)
+	if is_on_floor() or state == "chain":
+		drop_from = global_position.y
+		next_i = track.next_from(global_position)
+	elif drop_from - global_position.y > LOST:
 		_die()
 		return
-	_look(dt, sp, loc)
 	_animate(dt)
 
 func _run(dt: float, stick: Vector2, dash: bool) -> void:
-	var want := Vector3(stick.x, 0, stick.y).rotated(Vector3.UP, heading + look_off)
+	var want := Vector3(stick.x, 0, stick.y).rotated(Vector3.UP, yaw)
 	var on := is_on_floor()
 	if on:
 		coyote = COYOTE
@@ -414,15 +491,15 @@ func _run(dt: float, stick: Vector2, dash: bool) -> void:
 			velocity = velocity.limit_length(RUN * 1.15)
 	else:
 		var flat := Vector3(velocity.x, 0, velocity.z)
-		var rate := 75.0 if on else (38.0 if want.length() > 0.1 else 32.0)
+		var rate := 70.0 if on else (32.0 if want.length() > 0.1 else 10.0)
 		if hurt_t > 0.75:
 			rate = 5.0
 		flat = flat.move_toward(want * RUN, rate * dt)
 		velocity.x = flat.x
 		velocity.z = flat.z
-		velocity.y -= (GRAV_UP if velocity.y > 0.0 else GRAV_DOWN) * dt
+		velocity.y -= GRAV * dt
 		velocity.y = maxf(velocity.y, -MAX_FALL)
-		if velocity.y > 4.0 and not _held("jump") and hurt_t < 0.7:
+		if jumped and velocity.y > 4.0 and not _held("jump") and hurt_t < 0.7:
 			velocity.y = lerpf(velocity.y, 4.0, 14.0 * dt)
 	if buffer > 0.0 and (coyote > 0.0 or air_jumps > 0):
 		if coyote <= 0.0:
@@ -431,8 +508,10 @@ func _run(dt: float, stick: Vector2, dash: bool) -> void:
 		coyote = 0.0
 		dash_t = 0.0
 		velocity.y = JUMP
+		jumped = true
 		fall_from = global_position.y
 	move_and_slide()
+	_pull_up(want)
 	if is_on_floor() and not on:
 		var gain := 0.0
 		if slam > 0.0:
@@ -449,16 +528,30 @@ func _run(dt: float, stick: Vector2, dash: bool) -> void:
 		return  # nothing else interrupts a slam
 	if not is_on_floor() and chain_cd <= 0.0 and velocity.y < 7.0:
 		var c: Dictionary = game.track.nearest_chain(global_position + Vector3(0, 2.0, 0))
-		if c.i >= 0 and c.d < 1.35 and c.t < 0.94:
+		if c.i >= 0 and c.d < 1.5 and c.t < 0.94:
 			state = "chain"
 			air_dashes = 2 if "SECOND DASH" in items else 1
 			chain_i = c.i
 			chain_t = c.t
-			chain_v = maxf(9.0, -velocity.z)
+			chain_v = maxf(9.0, velocity.dot(game.track.chain_dir(game.track.chains[c.i], c.t)))
 			if "DOUBLE JUMP" in items:
 				air_jumps = 1
 			rumble(0.3, 0.12)
 	game.touch(self)
+
+# Short of a ledge but touching it: push towards it and the racer hauls themself up.
+func _pull_up(want: Vector3) -> void:
+	if is_on_floor() or slam > 0.0 or dash_t > 0.0 or velocity.y > 3.0 or velocity.y < -22.0 or not is_on_wall() or want.dot(get_wall_normal()) > -0.3:
+		return
+	var n := get_wall_normal()
+	n = Vector3(n.x, 0, n.z).normalized()
+	var top := global_position - n * 0.75 + Vector3(0, 2.0, 0)
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(top, top - Vector3(0, 1.9, 0), 1))
+	if not hit.is_empty() and hit.normal.y > 0.7:
+		velocity = -n * 3.0
+		jumped = false
+		velocity.y = sqrt(2.0 * GRAV * (hit.position.y - global_position.y + 0.3))
+		rumble(0.2, 0.08)
 
 func _on_chain(dt: float) -> void:
 	var tr: Node3D = game.track
@@ -536,21 +629,3 @@ func _animate(dt: float) -> void:
 func _floor_below(reach: float) -> Dictionary:
 	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.3, 0), global_position - Vector3(0, reach, 0), 1)
 	return get_world_3d().direct_space_state.intersect_ray(q)
-
-# Tip the camera down in a real drop, at the edge of one, or when the right stick is pulled down.
-func _look(_dt: float, sp: Array, loc: Dictionary) -> void:
-	look_down = 0.0
-	if state != "run":
-		return
-	var next: Vector3 = sp[mini(loc.i + 1, sp.size() - 1)].p
-	if is_on_floor():
-		var ahead := global_position + Vector3(-sin(heading), 0, -cos(heading)) * 2.2
-		var q := PhysicsRayQueryParameters3D.create(ahead + Vector3(0, 0.5, 0), ahead - Vector3(0, 4, 0), 1)
-		if next.y < global_position.y - 6.0 and get_world_3d().direct_space_state.intersect_ray(q).is_empty():
-			look_down = 0.75
-	else:
-		var hit := _floor_below(90.0)
-		var h: float = 30.0 if hit.is_empty() else global_position.y - hit.position.y
-		look_down = clampf((h - 5.0) / 6.0, 0.0, 1.0)
-	if device >= 0:
-		look_down = maxf(look_down, clampf(Input.get_joy_axis(device, JOY_AXIS_RIGHT_Y), 0.0, 1.0))

@@ -52,7 +52,7 @@ func _process(dt: float) -> void:
 		global_position = who.global_position
 	var rise := ease(minf(t / 0.3, 1.0), 0.3)
 	var gone := clampf((t - 0.72) / 0.28, 0.0, 1.0)
-	var face: float = who.heading if is_instance_valid(who) else 0.0
+	var face: float = who.yaw if is_instance_valid(who) else 0.0
 	var spin := (1.0 - rise) * TAU
 	idol.position = Vector3(0, 1.0 + rise * 2.3, 0)
 	idol.basis = Basis(Vector3.UP, face + spin).scaled(Vector3.ONE * maxf(rise * 1.35 * (1.0 - gone), 0.001))

@@ -14,6 +14,8 @@ const ABOUT := {"SECOND DASH": "two dashes per fall", "IRON KNEES": "fall 6 m fu
 const STAGES := 5
 const MARKET_TIME := 25.0
 const ALTAR_PRICE := 10
+const FOV := 72.0
+const CAM_DIST := 5.6
 const PIXEL := 2          # 3D is drawn at 1/PIXEL size: chunky look, a quarter of the work
 
 var world: Node3D
@@ -121,16 +123,25 @@ func _view(row: Control, i: int) -> void:
 	v.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	c.add_child(v)
 	var cam := Camera3D.new()
-	cam.fov = 68
+	cam.fov = FOV
+	cam.cull_mask = 1 | (2 << i)  # each view sees its own landing marker and guide
 	cam.far = 260
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	v.add_child(cam)
 	c.visible = i == 0
-	views.append({box = c, vp = v, cam = cam, pos = Vector3(0, 5, 9), aim = Vector3(0, 1, 0), flash = 0.0, down = 0.0})
+	views.append({box = c, vp = v, cam = cam, pivot = Vector3.ZERO, far = CAM_DIST, flash = 0.0})
 
 # --- joining -------------------------------------------------------------
 func _input(e: InputEvent) -> void:
-	if e is InputEventJoypadButton and e.pressed and e.button_index in [JOY_BUTTON_START, JOY_BUTTON_A]:
+	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		for p in players:
+			if p.device == -1:
+				p.mouse_look(e.relative)
+	elif e is InputEventMouseButton and e.pressed and players.any(func(p): return p.device == -1):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	elif e is InputEventKey and e.pressed and e.physical_keycode == KEY_ESCAPE:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif e is InputEventJoypadButton and e.pressed and e.button_index in [JOY_BUTTON_START, JOY_BUTTON_A]:
 		join(e.device)
 	elif e is InputEventKey and e.pressed and not e.echo:
 		if e.physical_keycode == KEY_SPACE:
@@ -156,11 +167,11 @@ func join(device: int) -> void:
 	world.add_child(p)
 	if players.is_empty():
 		count = 3.0
-		p.spawn_at(track.spine[0].p + Vector3(0, 0, 2))
 	else:
-		# Dropping in late: start at the leader's last safe slab.
-		p.safe_i = players[0].safe_i
-		p.spawn_at(track.spine[p.safe_i].p + (Vector3(0, 0, 2) if p.safe_i == 0 else Vector3.ZERO))
+		p.safe_i = players[0].safe_i  # dropping in late: start at the leader's last safe slab
+	p.spawn_on(p.safe_i)
+	if device == -1:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	players.append(p)
 	p.was = {"jump": true}
 	views[p.id].box.visible = true
@@ -184,9 +195,8 @@ func new_stage() -> void:
 	for p in players:
 		p.safe_i = 0
 		p.finished = 0.0
-		p.heading = 0.0
 		p.health = p.max_health
-		p.spawn_at(track.spine[0].p + Vector3(0, 0, 2))
+		p.spawn_on(0)
 		_snap(p.id)
 
 func _physics_process(dt: float) -> void:
@@ -209,7 +219,7 @@ func _physics_process(dt: float) -> void:
 		players[ahead].place = 1
 		players[1 - ahead].place = 2
 	for p in players:
-		if p.finished == 0.0 and p.is_on_floor() and p.global_position.z < track.finish_z:
+		if p.finished == 0.0 and p.is_on_floor() and track.finished(p.global_position):
 			p.finished = time
 			p.rumble(0.7, 0.4)
 	if players.any(func(p): return p.finished > 0.0):
@@ -383,44 +393,41 @@ func prompt(p: Node3D) -> String:
 	return ""
 
 # --- cameras -------------------------------------------------------------
-func _want(p: Node3D) -> Array:
-	var at := p.get_global_transform_interpolated().origin
-	var h: float = p.heading + p.look_off
-	var back := Vector3(sin(h), 0, cos(h))
-	var low := 1.0 if p.state == "chain" else 0.0
-	var side := Vector3(cos(h), 0, -sin(h)) * low * 2.4
-	var level := [at + side + back * lerpf(7.2, 8.2, low) + Vector3(0, lerpf(4.7, 3.6, low), 0), at - back * 4.5 + Vector3(0, 0.6, 0)]
-	# In a drop the camera swings above the racer and looks down the shaft.
-	var drop := [at + back * 4.6 + Vector3(0, 9.0, 0), at - back * 3.2 + Vector3(0, -6.0, 0)]
-	var k: float = smoothstep(0.0, 1.0, views[p.id].down)
-	return [level[0].lerp(drop[0], k), level[1].lerp(drop[1], k)]
-
 func _snap(i: int) -> void:
-	var w := _want(players[i])
-	views[i].pos = w[0]
-	views[i].aim = w[1]
+	views[i].pivot = players[i].global_position + Vector3(0, 1.55, 0)
+	views[i].far = CAM_DIST
 
+# The camera sits a fixed distance behind where the player is looking and never trails. It only comes closer when stone is in the way.
 func _process(dt: float) -> void:
 	var mid := Vector3.ZERO
 	for p in players:
 		var v := views[p.id]
-		v.down = move_toward(v.down, p.look_down, dt * 3.2)
 		v.flash = maxf(v.flash - dt * 1.1, 0.0)
-		var w := _want(p)
 		if p.state != "dead":
-			v.pos = v.pos.lerp(w[0], 1.0 - exp(-(16.0 if p.velocity.y < -14.0 else 9.0) * dt))
-			v.aim = v.aim.lerp(w[1], 1.0 - exp(-18.0 * dt))
-		mid += v.pos / players.size()
-	if players.is_empty():
-		views[0].pos = Vector3(5, 5, 9)
-	for v in views:
-		var eye: Vector3 = v.pos
-		var i := views.find(v)
-		if i < players.size():
-			# Never let a slab come between the camera and the racer.
-			var head: Vector3 = players[i].global_position + Vector3(0, 1.4, 0)
-			var hit := world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(head, eye, 1))
-			if not hit.is_empty():
-				eye = hit.position + (head - eye).normalized() * 0.5
-		v.cam.look_at_from_position(eye, v.aim)
+			v.pivot = p.get_global_transform_interpolated().origin + Vector3(0, 1.55, 0)
+		var b := Basis.from_euler(Vector3(maxf(p.pitch - p.tilt, -1.45), p.yaw, 0))
+		var want: float = minf(CAM_DIST, _wall_dist(v.pivot, b.z))
+		var hit := world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(v.pivot, v.pivot + b.z * (want + 0.4), 1))
+		if not hit.is_empty():
+			want = maxf(v.pivot.distance_to(hit.position) - 0.4, 0.6)
+		v.far = want if want < v.far else move_toward(v.far, want, 14.0 * dt)
+		v.cam.global_transform = Transform3D(b, v.pivot + b.z * v.far)
+		var wide: float = FOV + p.tilt / 0.42 * 12.0 + (5.0 if p.dash_t > 0.0 else 0.0)
+		v.cam.fov = lerpf(v.cam.fov, wide, 1.0 - exp(-8.0 * dt))
+		mid += v.cam.global_position / players.size()
+	if players.is_empty():  # title: look down the well
+		var a := Time.get_ticks_msec() * 0.00008
+		mid = Vector3(cos(a) * 24, 9, sin(a) * 24)
+		views[0].cam.look_at_from_position(mid, Vector3(0, -14, 0))
 	dome.global_position = mid
+
+# How far a line from inside the well can go before it meets the round wall.
+func _wall_dist(p: Vector3, d: Vector3) -> float:
+	var o := Vector2(p.x, p.z)
+	var e := Vector2(d.x, d.z)
+	var a := e.length_squared()
+	if a < 0.0001:
+		return INF
+	var r: float = track.WALL - 0.8
+	var h := o.dot(e)
+	return (-h + sqrt(maxf(h * h - a * (o.length_squared() - r * r), 0.0))) / a
