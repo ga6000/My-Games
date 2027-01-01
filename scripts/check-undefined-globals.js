@@ -82,6 +82,7 @@ const BUILTINS = new Set([
   "Image", "Audio", "Option", "Path2D", "ImageData", "OffscreenCanvas",
   "DOMParser", "XMLSerializer", "MutationObserver", "ResizeObserver",
   "IntersectionObserver", "TextEncoder", "TextDecoder", "CSS",
+  "THREE", "ProgressEvent", "XRWebGLBinding", "XRWebGLLayer",
   "AudioContext", "webkitAudioContext", "OscillatorNode", "GainNode",
   "HTMLElement", "HTMLCanvasElement", "HTMLImageElement", "HTMLAudioElement",
   "Node", "Element", "Text", "DocumentFragment", "SVGElement",
