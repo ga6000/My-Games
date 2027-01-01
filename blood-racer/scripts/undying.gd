@@ -9,8 +9,11 @@ var idol: MeshInstance3D
 var halo: MeshInstance3D
 var mm := MultiMesh.new()
 
-func _ready() -> void:
-	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+# Built once and kept: making it in the middle of a fall froze the picture for a moment.
+static var made := {}
+static var skin := Kit.glow()
+
+static func _make() -> void:
 	var k := Kit.new()
 	var gold := Kit.RED
 	k.box(Vector3(0, 0.0, 0), Vector3(1.0, 0.95, 0.5), Kit.BONE, 1.0, 0.55)          # ribs
@@ -22,21 +25,28 @@ func _ready() -> void:
 		k.box(Vector3(s * 0.2, 0.98, 0.31), Vector3(0.2, 0.22, 0.06), Kit.RED)
 		k.box(Vector3(s * 0.62, 1.5, 0), Vector3(0.22, 0.9, 0.22), gold, 0.1, 1.0, Basis(Vector3(0, 0, 1), -s * 0.45))
 		k.box(Vector3(s * 0.85, 0.5, 0), Vector3(0.24, 1.1, 0.24), Kit.BONE, 0.5, 1.0, Basis(Vector3(0, 0, 1), -s * 0.7))
-	idol = Kit.inst(self, k.mesh(Kit.glow()))
+	made.idol = k.mesh(skin)
 	var h := Kit.new()
 	for i in 12:
 		var a := i * TAU / 12
 		h.box(Vector3(cos(a), sin(a), 0) * 2.1, Vector3(0.9 if i % 2 else 1.5, 0.16, 0.05), gold, 1, 1, Basis(Vector3(0, 0, 1), a))
-	halo = Kit.inst(self, h.mesh(Kit.glow()))
+	made.halo = h.mesh(skin)
 	var s := Kit.new()
 	s.box(Vector3.ZERO, Vector3(0.24, 0.5, 0.12), Color.WHITE, 0.0, 1.0)
-	var m := Kit.glow()
+	made.shard = s.mesh(skin)
+
+func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	if made.is_empty():
+		_make()
+	idol = Kit.inst(self, made.idol)
+	halo = Kit.inst(self, made.halo)
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
-	mm.mesh = s.mesh(m)
+	mm.mesh = made.shard
 	mm.instance_count = SHARDS
 	for i in SHARDS:
-		mm.set_instance_color(i, [gold, Kit.BONE, Kit.RED][i % 3])
+		mm.set_instance_color(i, [Kit.RED, Kit.BONE, Kit.RED][i % 3])
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.custom_aabb = AABB(Vector3.ONE * -12, Vector3.ONE * 24)

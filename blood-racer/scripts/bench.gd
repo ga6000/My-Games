@@ -2,7 +2,7 @@ extends Node
 # Measures the frame rate on this PC: bots race every level while frame times are logged, then the game closes.
 # BloodRacer.exe -- --bench --moves=all --out=C:/path/numbers.json [--secs=14]
 const Dev := preload("res://scripts/dev.gd")
-const RUNS := [[0, 1, 0], [0, 2, 0], [1, 2, 0], [2, 2, 0], [3, 2, 0], [4, 2, 0], [3, 4, 0], [4, 4, 0], [3, 2, 1]]   # level, players, 1 = screen sync on
+var RUNS := [[0, 1, 0], [0, 2, 0], [1, 2, 0], [2, 2, 0], [3, 2, 0], [4, 2, 0], [3, 4, 0], [4, 4, 0], [3, 2, 4]]   # level, players, how the picture is paced, see _pace
 var g: Node
 var bot: Node
 var out := []
@@ -34,8 +34,16 @@ var sums := {}
 func _physics_process(_dt: float) -> void:
 	f0 = Time.get_ticks_usec()
 
+# 0 flat out, 1 screen sync, 2 no sync and 60 a second, 3 no sync and 120, 4 sync in exclusive full screen, 5 no sync and 60 in exclusive
+func _pace(m: int) -> void:
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN if m >= 4 else DisplayServer.WINDOW_MODE_FULLSCREEN)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if m in [1, 4] else DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = [0, 0, 60, 120, 0, 60][m]
+
 func _ready() -> void:
 	g = get_parent()
+	if g.args.has("pace"):
+		RUNS = [[3, 2, 1], [3, 2, 2], [3, 2, 3], [3, 2, 4], [3, 2, 5], [3, 4, 1], [3, 4, 3], [4, 4, 4]]
 	process_priority = -1000
 	process_physics_priority = -1000
 	var l := Last.new()
@@ -55,7 +63,7 @@ func _next() -> void:
 		bot.free()
 		var q := Dev.stats(log)
 		for k in sum: sum[k] = snappedf(sum[k] / maxi(n, 1), 0.01)
-		out.append({level = g.Maps.LIST[g.map_i].name, players = RUNS[i][1], sync = RUNS[i][2], frames = log.size(), avg = snappedf(q.avg, 0.1), low1 = snappedf(q.low1, 0.1), p95_ms = snappedf(q.p95, 0.01), worst_ms = snappedf(q.worst, 0.1), mean = sum.duplicate(), parts = sums.keys().map(func(k): return "%s %.2f" % [k, sums[k] / maxf(log.size(), 1.0)]), slowest = worst.slice(0, 6).map(func(w): return w[1])})
+		out.append({level = g.Maps.LIST[g.map_i].name, players = RUNS[i][1], sync = RUNS[i][2], frames = log.size(), avg = snappedf(q.avg, 0.1), low1 = snappedf(q.low1, 0.1), late = Array(log).filter(func(x): return x > 20.0).size(), p95_ms = snappedf(q.p95, 0.01), worst_ms = snappedf(q.worst, 0.1), mean = sum.duplicate(), parts = sums.keys().map(func(k): return "%s %.2f" % [k, sums[k] / maxf(log.size(), 1.0)]), slowest = worst.slice(0, 6).map(func(w): return w[1])})
 	i += 1
 	if i >= RUNS.size():
 		var f := FileAccess.open(g.args.get("out", "user://bench.json"), FileAccess.WRITE)
@@ -65,7 +73,7 @@ func _next() -> void:
 		return
 	g.to_menu()
 	g.map_i = RUNS[i][0]
-	g.args.stage = "1" if i < 7 else "2"
+	g.args.stage = "1" if i < 7 or g.args.has("pace") else "2"
 	g.auto_px = 2
 	g._pixels()
 	g.start_run([])
@@ -74,8 +82,7 @@ func _next() -> void:
 	bot.many = RUNS[i][1]
 	bot.quiet = true
 	g.add_child(bot)
-	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if RUNS[i][2] else DisplayServer.VSYNC_DISABLED)
-	Engine.max_fps = 0
+	_pace(RUNS[i][2])
 	t = 0.0
 	log.clear()
 	worst.clear()

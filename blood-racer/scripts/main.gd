@@ -137,6 +137,9 @@ func _warm() -> void:
 			var i := MultiMeshInstance3D.new()
 			i.multimesh = mm
 			box.add_child(i)
+	var u := Undying.new()
+	box.add_child(u)
+	u.scale = Vector3.ONE * 0.01
 	await get_tree().create_timer(0.5).timeout
 	box.queue_free()
 
@@ -157,7 +160,8 @@ func apply_settings() -> void:
 	Engine.max_fps = [0, 120, 0][cap]
 	if not args.has("test"):
 		var w := get_window()
-		var mode := Window.MODE_FULLSCREEN if store.get_i("full") else Window.MODE_WINDOWED
+		# Exclusive: measured steadier than borderless on the Surface (4 players: 0 late frames against 13).
+		var mode := Window.MODE_EXCLUSIVE_FULLSCREEN if store.get_i("full") else Window.MODE_WINDOWED
 		if w.mode != mode and not (mode == Window.MODE_WINDOWED and w.mode == Window.MODE_MAXIMIZED):
 			w.mode = mode
 	_pixels()
