@@ -1,5 +1,40 @@
 # takeoff/ — Takeoff
 
+**Two builds live here.** `takeoff-2.html` (2027-01-01) is the one being developed. `takeoff.html` is
+pass 1, kept as it was: Ry played it and found it not compelling, the goal unclear and the mothership
+puny. Everything from "Pass 1" down describes that old build.
+
+## Takeoff 2 (playable slice, files `t2-*.js`)
+
+Off the hub, solo. Double-click `takeoff-2.html`. The look is written up in `LOOK.md`.
+
+**The idea (Ry, 2027-01-01):** the mothership is the level. Fly around it and save five systems while it
+climbs through an upside-down forest of tendrils to the hole in the sky. Show, don't tell.
+
+| System, tail to nose | While it lives | When it's lost |
+|---|---|---|
+| Vents | full climb speed | 80% speed (Ry's number) |
+| Blaster turret | shoots soft aircrabs and grabbed systems' tendrils | silent |
+| Radar dish | edge arrows show trouble off-screen | no arrows |
+| Shield post | airkrill chew at less than half speed | full speed |
+| Phalanx | shreds airkrill | silent |
+
+- **Tendrils:** land straight down, then lean and stretch as the ship climbs, then tear the system off.
+  The shape is the timer (17 s at first, 11.5 s late). The yellow sac takes triple damage.
+- **Aircrab:** swollen = shots bounce; empties, glows yellow and lunges = hurt it. **Airkrill:** chew systems.
+- Lose when all five are gone. Win at the hole, about 2:30. Each grip slows the climb 10%.
+- Claude's own choices, open to change: the dish as the fifth system, every number in `T2_TUNE`, lost
+  systems stay lost, three hits on your ship with slow self-repair.
+- Files: `t2-kit` (maths, light, materials), `t2-hull` (ship shapes), `t2-bake` (made by
+  `scripts/takeoff2-bake.js`, rerun it after any hull change), `t2-flesh` (sky, tendrils, creatures),
+  `t2-parts` (fighter, systems, shots), `t2-sfx`, `t2-game` (rules, `T2_TUNE`), `t2-hud`, `t2-main`.
+- Test: `node scripts/takeoff2-playtest.js` (bot), `--idle` (must lose), `--real` (real keys and mouse).
+- Not in yet: music, crawl, crew kits, wingmates, score, hub card, casual/hardcore.
+
+---
+
+# Pass 1 (old build)
+
 **Local playtest build. Not on the hub, solo, Greer only.** Double-click `takeoff.html`. It runs
 over `file://` with no server.
 
