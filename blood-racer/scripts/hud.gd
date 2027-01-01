@@ -15,8 +15,13 @@ var game: Node
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-func _process(_dt: float) -> void:
-	queue_redraw()
+# Thirty times a second is plenty for numbers and hearts.
+var due := 0.0
+func _process(dt: float) -> void:
+	due -= dt
+	if due <= 0.0:
+		due = 0.03
+		queue_redraw()
 
 func big(p: Vector2, s: String, fs: int, c: Color, align := 0.0) -> void:
 	O.title(self, p, O.nice(s), fs, c, align, Kit.INK)
@@ -28,12 +33,12 @@ func heart(p: Vector2, r: float, full: float) -> void:
 	for o: float in [1.35, 1.0]:
 		var q := r * o
 		var pts := PackedVector2Array([p + Vector2(0, -q * 0.45), p + Vector2(q * 0.5, -q), p + Vector2(q, -q * 0.45), p + Vector2(q, q * 0.1), p + Vector2(0, q * 1.1), p + Vector2(-q, q * 0.1), p + Vector2(-q, -q * 0.45), p + Vector2(-q * 0.5, -q)])
-		draw_colored_polygon(pts, (Kit.PAPER if Kit.DARK else Kit.INK) if o > 1.0 else Color("3a383a"))
+		O.solid(self, pts, (Kit.PAPER if Kit.DARK else Kit.INK) if o > 1.0 else Color("3a383a"))
 		if o == 1.0 and full > 0.05:
 			var x := p.x - r + r * 2.0 * full
 			var cut := PackedVector2Array([p + Vector2(-r - 1, -r - 1), Vector2(x, p.y - r - 1), Vector2(x, p.y + r * 1.2), p + Vector2(-r - 1, r * 1.2)])
 			for part in Geometry2D.intersect_polygons(pts, cut):
-				draw_colored_polygon(part, Kit.RED)
+				O.solid(self, part, Kit.RED)
 
 # Lesson text uses each racer's own buttons.
 func words(p: Node, s: String) -> String:
@@ -41,7 +46,17 @@ func words(p: Node, s: String) -> String:
 		s = s.replace("{%s}" % m, game.key(p, m))
 	return s.left(1).to_upper() + s.substr(1)
 
+var cost := 0.0   # ms of the last drawing, for the developer numbers
 func _draw() -> void:
+	var t0 := Time.get_ticks_usec()
+	_all()
+	cost = (Time.get_ticks_usec() - t0) / 1000.0
+
+var warm := 3
+func _all() -> void:
+	if warm > 0:
+		warm -= 1
+		O.warm(self)
 	if game.phase == "menu":
 		return
 	var n: int = game.players.size()
@@ -103,7 +118,7 @@ func _racer(p: Node, z: Vector2, n: int) -> void:
 		big(Vector2(z.x - 54, 56), PLACES[p.place - 1], 48, Kit.PAPER, 2)
 	if p.flow > 1:
 		var k: float = clampf(p.flow_t / p.FLOW_TIME, 0.0, 1.0)
-		big(Vector2(z.x - 92, 120), "x%d" % p.flow, 44 + mini(p.flow, 14) * 2, Kit.RED, 1)
+		big(Vector2(z.x - 92, 120), "x%d" % p.flow, 44 if p.flow < 5 else (54 if p.flow < 10 else 64), Kit.RED, 1)
 		draw_line(Vector2(z.x - 138, 132), Vector2(z.x - 138 + 92 * k, 132), Kit.RED, 5)
 	# The well, with everyone in it.
 	var a := Vector2(z.x - 22, z.y * 0.24)
@@ -146,7 +161,7 @@ func _lesson(p: Node, z: Vector2) -> void:
 	if sign.is_empty():
 		return
 	var w := minf(z.x - 60, 600)
-	var r := Rect2(z.x / 2 - w / 2, 142, w, 122)   # high up: the landing below stays in sight
+	var r := Rect2(z.x / 2 - w / 2, 34 if z.x > 1000 else 142, w, 122)   # high up: racer and landing stay in sight
 	# Two lines if it does not fit on one.
 	var s := words(p, sign.s)
 	var fs := 25

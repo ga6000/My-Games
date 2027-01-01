@@ -100,6 +100,21 @@ func lathe(rings: Array, sides: int, col: Color, at := Vector3.ZERO, basis := Ba
 		for i in sides:
 			quad(pt.call(rings[j], i), pt.call(rings[j], i + 1), pt.call(rings[j + 1], i + 1), pt.call(rings[j + 1], i), col)
 
+# The same as mesh(), cut into storeys of this height, so a camera only draws the part of the well it can see.
+func storeys(mat: Material, tall: float) -> Array:
+	var parts := {}
+	for i in range(0, verts.size(), 6):
+		var key := floori((verts[i].y + verts[i + 2].y) * 0.5 / tall)
+		if not parts.has(key):
+			parts[key] = new()
+		var q: RefCounted = parts[key]
+		q.verts.append_array(verts.slice(i, i + 6))
+		q.norms.append_array(norms.slice(i, i + 6))
+		q.cols.append_array(cols.slice(i, i + 6))
+		q.uvs.append_array(uvs.slice(i, i + 6))
+		q.tiles.append_array(tiles.slice(i, i + 6))
+	return parts.values().map(func(q): return q.mesh(mat))
+
 func mesh(mat: Material) -> ArrayMesh:
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)

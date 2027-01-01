@@ -118,10 +118,10 @@ func _draw() -> void:
 	draw_line(Vector2(g.position.x, g.end.y - 14.7), Vector2(g.end.x, g.end.y - 14.7), Color("8f8c8c"), 1)
 	y = 90
 	var q := shown
-	for l: Array in [["average", "%.0f   1%% low %.0f" % [q.avg, q.low1]], ["frame", "95%% %.1f ms   worst %.1f ms" % [q.p95_ms, q.worst_ms]], ["script", "%.2f ms   physics %.2f ms" % [q.script_ms, q.physics_ms]],
+	for l: Array in [["average", "%.0f   1%% low %.0f" % [q.avg, q.low1]], ["frame", "95%% %.1f ms   worst %.1f ms" % [q.p95_ms, q.worst_ms]], ["slowest", "frame work %.1f ms, physics %.1f ms" % [q.script_ms, q.physics_ms]],
 		["hive", "%.2f ms" % q.hive_ms], ["graphics", "%.2f ms" % q.gpu_ms if q.gpu_ms > 0.0 else "not reported by this driver"], ["drawn", "%d calls   %dk triangles" % [q.draw_calls, q.triangles / 1000]],
 		["picture", "%d x %s   1:%d" % [q.views, q.view_size, q.pixel]], ["window", "%s   %.0f Hz   cap %s" % [q.window, q.screen_hz, "screen" if q.vsync else (str(q.cap) if q.cap else "none")]],
-		["memory", "%.0f MB   video %.0f MB" % [q.memory_mb, q.video_mb]], ["chip", q.gpu], ["level", "%s  %s" % [q.level, "lesson " + q.lesson if q.lesson != "" else "stage %d" % q.stage]]]:
+		["video", "%.0f MB of memory" % q.video_mb], ["chip", q.gpu], ["level", "%s  %s" % [q.level, "lesson " + q.lesson if q.lesson != "" else "stage %d" % q.stage]]]:
 		line.call(y, l[0], l[1])
 		y += 19
 	y += 6

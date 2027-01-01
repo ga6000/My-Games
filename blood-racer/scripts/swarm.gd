@@ -33,18 +33,8 @@ func add_nest(c: Vector3, radius: float, n: int) -> void:
 		grow.append(1.0)
 		fresh.append(1)
 
-func finish() -> void:
-	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-	var k := Kit.new()
-	k.box(Vector3(0, 0.2, -0.36), Vector3(0.34, 0.3, 0.26), Kit.BONE, 0.7, 0.9)
-	k.box(Vector3(0, 0.24, -0.08), Vector3(0.46, 0.42, 0.36), Kit.BLOOD, 0.7, 0.9)
-	k.box(Vector3(0, 0.18, 0.24), Vector3(0.36, 0.32, 0.34), Kit.BLOOD_DEEP.lerp(Kit.BLOOD, 0.5), 0.7, 0.9)
-	k.box(Vector3(0, 0.12, 0.56), Vector3(0.2, 0.18, 0.4), Kit.BLOOD_DEEP, 0.7, 0.9)
-	for s in [-1.0, 1.0]:
-		k.box(Vector3(s * 0.1, 0.12, -0.54), Vector3(0.06, 0.08, 0.16), Kit.BONE, 0.6, 0.6)
-	var sh := Shader.new()
-	# Each one wriggles along its own length, timed by a per-squirmer phase.
-	sh.code = """
+# Each one wriggles along its own length, timed by a per-squirmer phase. Made once: a new shader per stage would stall the start.
+const SKIN := """
 shader_type spatial;
 render_mode unshaded;
 void vertex() {
@@ -56,8 +46,18 @@ void vertex() {
 }
 void fragment() { ALBEDO = COLOR.rgb; }
 """
-	var m := ShaderMaterial.new()
-	m.shader = sh
+static var skin := Kit._shader(SKIN)
+
+func finish() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	var k := Kit.new()
+	k.box(Vector3(0, 0.2, -0.36), Vector3(0.34, 0.3, 0.26), Kit.BONE, 0.7, 0.9)
+	k.box(Vector3(0, 0.24, -0.08), Vector3(0.46, 0.42, 0.36), Kit.BLOOD, 0.7, 0.9)
+	k.box(Vector3(0, 0.18, 0.24), Vector3(0.36, 0.32, 0.34), Kit.BLOOD_DEEP.lerp(Kit.BLOOD, 0.5), 0.7, 0.9)
+	k.box(Vector3(0, 0.12, 0.56), Vector3(0.2, 0.18, 0.4), Kit.BLOOD_DEEP, 0.7, 0.9)
+	for s in [-1.0, 1.0]:
+		k.box(Vector3(s * 0.1, 0.12, -0.54), Vector3(0.06, 0.08, 0.16), Kit.BONE, 0.6, 0.6)
+	var m := skin
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true  # the Compatibility renderer draws black if only custom data is on
 	mm.use_custom_data = true

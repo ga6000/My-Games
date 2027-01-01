@@ -105,12 +105,40 @@ func _ready() -> void:
 	add_child(dev)
 	apply_settings()
 	new_stage()
+	if not args.has("test"):
+		_warm()
 	if args.has("test"):
 		if args.test != "menus":
 			start_run([])
 		add_child(load("res://tests/" + args.test + ".gd").new())
 	elif args.has("bench"):
 		add_child(load("res://scripts/bench.gd").new())
+
+# Draws every kind of surface once, tiny and under the title, so the graphics chip has prepared them before the first race.
+func _warm() -> void:
+	var box := Node3D.new()
+	views[0].cam.add_child(box)
+	box.position.z = -4.0
+	for m: Material in [Kit.mat(false), Kit.mat(true), Kit.mat(true, true, 0.4), Kit.mat(false, false, 0.3), Kit.glow(), Kit.near_fade(Kit.glow()), Track.Swarm.skin]:
+		var k := Kit.new()
+		k.box(Vector3.ZERO, Vector3.ONE * 0.01, Color.WHITE)
+		var me := k.mesh(m)
+		Kit.inst(box, me)
+		for tint in [false, true]:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = tint
+			mm.use_custom_data = m == Track.Swarm.skin
+			mm.mesh = me
+			mm.instance_count = 1
+			mm.set_instance_transform(0, Transform3D())
+			if tint:
+				mm.set_instance_color(0, Color.WHITE)
+			var i := MultiMeshInstance3D.new()
+			i.multimesh = mm
+			box.add_child(i)
+	await get_tree().create_timer(0.5).timeout
+	box.queue_free()
 
 # Has this move been learnt (or is it being learnt now)?
 func can(move: String) -> bool:
@@ -185,6 +213,7 @@ func _sky() -> void:
 	env.fog_depth_end = Kit.FOG
 	for v in views:
 		v.cam.environment.fog_depth_end = Kit.FOG
+		v.cam.far = maxf(Kit.FOG + 10.0, 100.0)   # the fog is solid by then
 	for c in dome.get_children():
 		c.queue_free()
 	var k := Kit.new()
@@ -355,6 +384,7 @@ func new_stage() -> void:
 		track.queue_free()
 	var m: Dictionary = Maps.LIST[map_i]
 	Kit.palette(m.cols)
+	audio.depth = [0, 1, 3, 5, 7, 2][map_i]
 	_sky()
 	track = Track.new()
 	track.game = self

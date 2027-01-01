@@ -45,7 +45,7 @@ static func draw(c: Control, at: int, game: Node) -> Array[Rect2]:
 		c.draw_rect(Rect2(x, t.position.y, 24, t.size.y), Kit.INK)
 		var y := t.position.y + 4
 		while y < t.end.y - 16:
-			c.draw_colored_polygon(PackedVector2Array([Vector2(x + 3, y), Vector2(x + 21, y), Vector2(x + 12, y + 13)]), Kit.PAPER)
+			O.solid(c, PackedVector2Array([Vector2(x + 3, y), Vector2(x + 21, y), Vector2(x + 12, y + 13)]), Kit.PAPER)
 			y += 18
 	for k in 33:    # fringe
 		var x := t.position.x + 6 + k * (t.size.x - 12) / 32.0
@@ -59,8 +59,8 @@ static func draw(c: Control, at: int, game: Node) -> Array[Rect2]:
 			var u := k / 20.0
 			pts.append(Vector2(lerpf(a.x, b.x, smoothstep(0.0, 1.0, u)) + sin(u * TAU) * 30, lerpf(a.y, b.y, u)))
 		if i + 1 < open:
-			c.draw_polyline(pts, Kit.INK, 10.0)
-			c.draw_polyline(pts, Kit.RED, 6.0)
+			O.path(c, pts, Kit.INK, 10.0)
+			O.path(c, pts, Kit.RED, 6.0)
 		else:
 			for k in range(0, 20, 2):
 				c.draw_line(pts[k], pts[k + 1], Color("8f8c8c"), 3.0)
@@ -74,7 +74,7 @@ static func draw(c: Control, at: int, game: Node) -> Array[Rect2]:
 			for k in 4:     # cursor: four red thorns
 				var a := PI / 4 + k * PI / 2 + Time.get_ticks_msec() * 0.0006
 				var d := Vector2(cos(a), sin(a))
-				c.draw_colored_polygon(PackedVector2Array([p + d * (big + 10), p + d * (big + 30) + d.orthogonal() * 9, p + d * (big + 30) - d.orthogonal() * 9]), Kit.RED)
+				O.solid(c, PackedVector2Array([p + d * (big + 10), p + d * (big + 30) + d.orthogonal() * 9, p + d * (big + 30) - d.orthogonal() * 9]), Kit.RED)
 		var side := 1.0 if i % 2 == 0 else -1.0
 		var x := p.x + side * 116
 		var light: bool = i >= 2 and i < 5
@@ -127,6 +127,6 @@ static func draw(c: Control, at: int, game: Node) -> Array[Rect2]:
 static func portrait(c: CanvasItem, p: Vector2, r: float, hero: int, player: int) -> void:
 	var back: Color = Kit.P_COLORS[player]
 	var ink: Color = Kit.PAPER if player in [0, 3] else Kit.INK
-	c.draw_circle(p, r + 5, Kit.RED if player != 3 else Kit.PAPER)
-	c.draw_circle(p, r + 1, back)
+	O.dot(c, p, r + 5, Kit.RED if player != 3 else Kit.PAPER)
+	O.dot(c, p, r + 1, back)
 	O.hero(c, p + Vector2(0, 2), r * 0.88, hero, ink, back)

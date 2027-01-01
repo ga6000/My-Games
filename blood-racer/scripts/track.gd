@@ -76,7 +76,8 @@ func build(stage_seed: int, order: Array = [], map: Dictionary = {}, lesson := "
 		_finish()
 		_drop_lines()
 	_well()
-	Kit.inst(self, k.mesh(Kit.mat(false)))
+	for m in k.storeys(Kit.mat(false), 18.0):
+		Kit.inst(self, m)
 	_build_links()
 	swarm.finish()
 	dist = [0.0]
