@@ -47,8 +47,8 @@ func _ready() -> void:
 		if not shared.has("orb"):
 			var k := Kit.new()
 			for b in 3:
-				k.box(Vector3.ZERO, Vector3.ONE * 0.62, [Color("ff9df2"), Color("ffe3fb"), Color("d65fd0")][b], 1, 1, Basis(Vector3(1, b, 2).normalized(), b * 0.9))
-			shared.orb = k.mesh(Kit.mat(false, false))
+				k.box(Vector3.ZERO, Vector3.ONE * 0.62, [Kit.RED, Kit.PAPER, Kit.RED][b], 1, 1, Basis(Vector3(1, b, 2).normalized(), b * 0.9))
+			shared.orb = k.mesh(Kit.glow())
 		orb = Kit.inst(self, shared.orb)
 		orb.top_level = true
 		orb.visible = false
@@ -61,29 +61,29 @@ func _model() -> ArrayMesh:
 			k.box(Vector3(0, 0.98, 0.1), Vector3(0.95, 0.3, 1.05), Kit.BONE, 0.45, 1.0)
 			k.box(Vector3(0, 0.62, -0.62), Vector3(0.6, 0.42, 0.45), Kit.BONE, 0.7, 0.8)
 			for s in [-1.0, 1.0]:
-				k.box(Vector3(s * 0.17, 0.68, -0.86), Vector3(0.12, 0.12, 0.08), Color("14101c"))
+				k.box(Vector3(s * 0.17, 0.68, -0.86), Vector3(0.12, 0.12, 0.08), Kit.INK)
 				for z in [-0.35, 0.1, 0.55]:
-					k.box(Vector3(s * 0.75, 0.5, z), Vector3(0.6, 0.12, 0.13), Color("4a4560"), 1, 1, Basis(Vector3(0, 0, 1), s * 0.5))
-					k.box(Vector3(s * 1.0, 0.27, z), Vector3(0.11, 0.6, 0.11), Color("4a4560"), 1.0, 0.3)
+					k.box(Vector3(s * 0.75, 0.5, z), Vector3(0.6, 0.12, 0.13), Color("2a282a"), 1, 1, Basis(Vector3(0, 0, 1), s * 0.5))
+					k.box(Vector3(s * 1.0, 0.27, z), Vector3(0.11, 0.6, 0.11), Color("2a282a"), 1.0, 0.3)
 		"bat":
-			k.box(Vector3.ZERO, Vector3(0.85, 0.8, 0.8), Color("6a5f8f"), 0.7, 0.8)
-			k.box(Vector3(0, 0.05, -0.38), Vector3(0.5, 0.42, 0.12), Color("ffd35c"))
-			k.box(Vector3(0, 0.05, -0.45), Vector3(0.16, 0.34, 0.06), Color("14101c"))
+			k.box(Vector3.ZERO, Vector3(0.85, 0.8, 0.8), Color("1c1a1c"), 0.7, 0.8)
+			k.box(Vector3(0, 0.05, -0.38), Vector3(0.5, 0.42, 0.12), Kit.RED)
+			k.box(Vector3(0, 0.05, -0.45), Vector3(0.16, 0.34, 0.06), Kit.INK)
 			for s in [-1.0, 1.0]:
-				k.box(Vector3(s * 0.28, 0.5, 0), Vector3(0.2, 0.5, 0.16), Color("6a5f8f"), 0.1, 1.0)
-				k.box(Vector3(s * 0.85, 0.15, 0.05), Vector3(1.0, 0.1, 0.62), Color("9c8cc9"), 1, 1, Basis(Vector3(0, 0, 1), s * 0.35))
-				k.box(Vector3(s * 1.55, 0.22, 0.1), Vector3(0.75, 0.08, 0.42), Color("6a5f8f"), 1, 1, Basis(Vector3(0, 0, 1), -s * 0.35))
+				k.box(Vector3(s * 0.28, 0.5, 0), Vector3(0.2, 0.5, 0.16), Color("1c1a1c"), 0.1, 1.0)
+				k.box(Vector3(s * 0.85, 0.15, 0.05), Vector3(1.0, 0.1, 0.62), Color("4a474a"), 1, 1, Basis(Vector3(0, 0, 1), s * 0.35))
+				k.box(Vector3(s * 1.55, 0.22, 0.1), Vector3(0.75, 0.08, 0.42), Color("1c1a1c"), 1, 1, Basis(Vector3(0, 0, 1), -s * 0.35))
 		"gazer":
 			k.box(Vector3.ZERO, Vector3(1.3, 1.25, 1.2), Kit.BONE, 0.72, 0.72)
-			k.box(Vector3(0, 0, -0.56), Vector3(0.78, 0.72, 0.2), Color("fff6e6"))
-			k.box(Vector3(0, 0, -0.68), Vector3(0.36, 0.46, 0.08), Color("d65fd0"))
+			k.box(Vector3(0, 0, -0.56), Vector3(0.78, 0.72, 0.2), Kit.PAPER)
+			k.box(Vector3(0, 0, -0.68), Vector3(0.36, 0.46, 0.08), Kit.RED)
 			for i in 5:
 				var a := i * TAU / 5
-				k.box(Vector3(cos(a) * 0.4, -0.95, sin(a) * 0.4), Vector3(0.16, 0.9, 0.16), Color("d65fd0"), 1.0, 0.1)
+				k.box(Vector3(cos(a) * 0.4, -0.95, sin(a) * 0.4), Vector3(0.16, 0.9, 0.16), Kit.RED, 1.0, 0.1)
 		"puffer":
 			for b in 3:
-				k.box(Vector3(0, 1.15, 0), Vector3(2.1, 1.9, 2.1), [Color("6fe3c4"), Color("57c2a8"), Color("8af0d6")][b], 0.7, 0.7, Basis(Vector3.UP, b * TAU / 12))
-			k.box(Vector3(0, 2.12, 0), Vector3(1.5, 0.16, 1.5), Color("fff6e6"), 0.8, 1.0)
+				k.box(Vector3(0, 1.15, 0), Vector3(2.1, 1.9, 2.1), [Kit.PAPER, Color("d8d5d0"), Kit.PAPER][b], 0.7, 0.7, Basis(Vector3.UP, b * TAU / 12))
+			k.box(Vector3(0, 2.12, 0), Vector3(1.5, 0.16, 1.5), Kit.PAPER, 0.8, 1.0)
 			for i in 8:
 				var a := i * TAU / 8
 				k.box(Vector3(cos(a) * 1.35, 1.1, sin(a) * 1.35), Vector3(0.7, 0.26, 0.26), Kit.BONE, 1, 1, Basis(Vector3.UP, -a))
@@ -91,8 +91,8 @@ func _model() -> ArrayMesh:
 			k.box(Vector3(0, 0.9, 0), Vector3(1.0, 1.8, 1.0), Kit.BONE, 0.7, 1.0)
 			for i in 6:
 				var x := 0.9 + i * 0.95
-				k.box(Vector3(x, 0.75, 0), Vector3(0.9, 0.42, 0.42), Kit.BONE if i % 2 else Color("b8ab92"), 0.8, 0.8)
-			k.box(Vector3(6.1, 0.75, 0), Vector3(0.7, 0.7, 0.7), Color("d65fd0"), 0.6, 0.6)
+				k.box(Vector3(x, 0.75, 0), Vector3(0.9, 0.42, 0.42), Kit.BONE if i % 2 else Color("b5b0a8"), 0.8, 0.8)
+			k.box(Vector3(6.1, 0.75, 0), Vector3(0.7, 0.7, 0.7), Kit.RED, 0.6, 0.6)
 	return k.mesh(Kit.mat(true))
 
 func mid() -> Vector3:
@@ -174,7 +174,7 @@ func _gazer(dt: float, pl: Node3D) -> void:
 	for p in game.players:
 		if p.global_position.distance_to(orb.global_position - Vector3(0, 0.9, 0)) < 1.1:
 			if p.slash_t > 0.0 or not p.solid():
-				p.game.blood.sparks(orb.global_position, 8, Color("ff9df2"))
+				p.game.blood.sparks(orb.global_position, 8, Kit.RED)
 			else:
 				p.shove(orb.global_position - orb_v, 10.0)
 			orb_t = 0.0
@@ -208,13 +208,13 @@ func pop(by: Node = null) -> void:
 	if not alive or kind == "arm":
 		return
 	alive = false
-	gone = REGROW
+	gone = (2.0 if kind == "bat" else REGROW)
 	visible = false
 	if orb:
 		orb.visible = false
 	if worth > 0:  # a foe that keeps growing back runs dry
 		worth -= 1
 		game.blood.burst(mid(), 5 if kind == "tick" else 3)
-	game.blood.sparks(mid(), 12, {"tick": Color("ff2b45"), "bat": Color("ffd35c"), "gazer": Color("ff9df2"), "puffer": Color("8af0d6")}[kind])
+	game.blood.sparks(mid(), 12, {"tick": Kit.RED, "bat": Kit.RED, "gazer": Kit.RED, "puffer": Kit.PAPER}[kind])
 	if by:
 		by.killed(1.0 if kind == "tick" else 0.34)

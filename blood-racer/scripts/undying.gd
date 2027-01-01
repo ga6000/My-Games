@@ -12,31 +12,31 @@ var mm := MultiMesh.new()
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var k := Kit.new()
-	var gold := Color("ffd35c")
+	var gold := Kit.RED
 	k.box(Vector3(0, 0.0, 0), Vector3(1.0, 0.95, 0.5), Kit.BONE, 1.0, 0.55)          # ribs
 	for y in [-0.2, 0.05, 0.3]:
 		k.box(Vector3(0, y, 0.27), Vector3(0.95, 0.09, 0.08), gold)
-	k.box(Vector3(0, 0.05, 0.3), Vector3(0.36, 0.42, 0.2), Color("ff2440"), 1.0, 0.25)  # heart
+	k.box(Vector3(0, 0.05, 0.3), Vector3(0.36, 0.42, 0.2), Kit.RED, 1.0, 0.25)  # heart
 	k.box(Vector3(0, 0.95, 0), Vector3(0.85, 0.75, 0.6), Kit.BONE, 1.0, 0.7)           # skull
 	for s in [-1.0, 1.0]:
-		k.box(Vector3(s * 0.2, 0.98, 0.31), Vector3(0.2, 0.22, 0.06), Color("ff2440"))
+		k.box(Vector3(s * 0.2, 0.98, 0.31), Vector3(0.2, 0.22, 0.06), Kit.RED)
 		k.box(Vector3(s * 0.62, 1.5, 0), Vector3(0.22, 0.9, 0.22), gold, 0.1, 1.0, Basis(Vector3(0, 0, 1), -s * 0.45))
 		k.box(Vector3(s * 0.85, 0.5, 0), Vector3(0.24, 1.1, 0.24), Kit.BONE, 0.5, 1.0, Basis(Vector3(0, 0, 1), -s * 0.7))
-	idol = Kit.inst(self, k.mesh(Kit.mat(false, false)))
+	idol = Kit.inst(self, k.mesh(Kit.glow()))
 	var h := Kit.new()
 	for i in 12:
 		var a := i * TAU / 12
 		h.box(Vector3(cos(a), sin(a), 0) * 2.1, Vector3(0.9 if i % 2 else 1.5, 0.16, 0.05), gold, 1, 1, Basis(Vector3(0, 0, 1), a))
-	halo = Kit.inst(self, h.mesh(Kit.mat(false, false)))
+	halo = Kit.inst(self, h.mesh(Kit.glow()))
 	var s := Kit.new()
 	s.box(Vector3.ZERO, Vector3(0.24, 0.5, 0.12), Color.WHITE, 0.0, 1.0)
-	var m := Kit.mat(false, false)
+	var m := Kit.glow()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = s.mesh(m)
 	mm.instance_count = SHARDS
 	for i in SHARDS:
-		mm.set_instance_color(i, [gold, Kit.BONE, Color("ff2440")][i % 3])
+		mm.set_instance_color(i, [gold, Kit.BONE, Kit.RED][i % 3])
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.custom_aabb = AABB(Vector3.ONE * -12, Vector3.ONE * 24)

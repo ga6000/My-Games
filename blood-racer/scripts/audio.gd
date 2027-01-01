@@ -10,7 +10,7 @@ var heat := 0.0        # 0..1: how loud the second music layer is
 var want_heat := 0.0
 var last := {}
 const SCALE := [0, 2, 4, 7, 9]
-const NAMES := ["jump", "jump2", "dash", "swing", "zip", "hit", "note", "ring", "slam", "land", "squish", "blood", "bump", "boing", "hurt", "die", "item0", "item1", "item2", "pair", "undying", "finish", "tick", "go", "no", "chain"]
+const NAMES := ["jump", "jump2", "dash", "swing", "zip", "hit", "note", "ring", "slam", "land", "squish", "blood", "bump", "boing", "hurt", "die", "item0", "item1", "item2", "pair", "undying", "finish", "tick", "go", "no", "chain", "swirl", "star"]
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS

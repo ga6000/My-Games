@@ -4,24 +4,30 @@ extends Node
 var g: Node
 var t := 0.0
 var shot := 0.0
-var down := [{}, {}]
-var falls := [0, 0]
-var was_dead := [false, false]
+var down := [{}, {}, {}, {}]
+var falls := [0, 0, 0, 0]
+var was_dead := [false, false, false, false]
 var kills := 0
 var log_t := 0.0
-var chained := [0, 0]
+var chained := [0, 0, 0, 0]
 var ft := []
 var peak := 0.0
 var hive := []
 var ticks := []
-var on_line := [null, null]   # the drop line each bot is following
+var on_line := [null, null, null, null]   # the drop line each bot is following
 var lines_done := 0
 var strikes := 0
 var fast := false            # --route=fast: take the drop lines
-var was_zip := [false, false]
+var was_zip := [false, false, false, false]
+var many := 2
+var quiet := false
+var air := [0, 0, 0, 0]       # ticks since leaving the ground
+var learnt := []
+var stuck := [0, 0, 0, 0]
 
 func _ready() -> void:
 	g = get_parent()
+	many = int(g.args.get("players", "1" if g.args.has("solo") else str(many)))
 	seed(int(g.args.get("luck", "3")))
 	fast = g.args.get("route", "safe") == "fast"
 
@@ -44,10 +50,12 @@ func ground(p: Vector3) -> bool:
 func _physics_process(dt: float) -> void:
 	t += dt
 	if t > 0.3: btn(0, JOY_BUTTON_A, t < 0.4)
-	if t > 0.8 and t < 1.0 and not g.args.has("solo"): btn(1, JOY_BUTTON_A, t < 0.9)
+	for i in range(1, many):
+		if t > 0.5 + i * 0.25 and t < 0.7 + i * 0.25: btn(i, JOY_BUTTON_A, t < 0.6 + i * 0.25)
 	for p in g.players:
-		if t > 1.2 and g.phase == "race": drive(p, p.device)
-		elif t > 1.2: shop(p, p.device)
+		if t > 1.6 and g.phase == "race": drive(p, p.device)
+		elif t > 1.6: shop(p, p.device)
+	if quiet: return
 	if g.args.has("shots"):
 		shot += dt
 		RenderingServer.render_loop_enabled = shot > float(g.args.get("every", "3")) - 0.1  # draw only frames about to be saved; needs --fixed-fps
@@ -63,8 +71,12 @@ func _physics_process(dt: float) -> void:
 	if log_t > 5.0:
 		log_t = 0
 		print("t=%.0f stage=%d fps=%d " % [t, g.stage, Engine.get_frames_per_second()], g.players.map(func(p): return "%s i%d>%d at%s %.0f/%.0f blood=%d %s" % [p.state, p.safe_i, p.next_i, p.global_position.round(), p.progress, g.track.dist[-1], p.blood, "hp%.1f saves%d wins%d %s %s" % [p.health, p.saves, p.wins, p.items, p.pairs]]))
+	if g.lesson != "" and not g.lesson in learnt: learnt.append(g.lesson)
+	if g.args.has("lesson") and g.lesson == "":
+		print("LESSON %s done at t=%.1f falls=%s" % [g.args.lesson, t, falls])
+		get_tree().quit(0)
 	if g.stage > int(g.args.get("stages", "3")) or g.phase == "over" and g.phase_t > 4.0 or t > float(g.args.get("max", "120")):
-		print("RUN map=%s route=%s totals=%s lines=%d strikes=%d pairs=%s" % [g.Maps.LIST[g.map_i].name, "fast" if fast else "safe", g.players.map(func(p): return snappedf(p.total, 0.1)), lines_done, strikes, g.players.map(func(p): return p.pairs)])
+		print("RUN map=%s route=%s totals=%s lines=%d strikes=%d pairs=%s gathered=%s" % [g.Maps.LIST[g.map_i].name, "fast" if fast else "safe", g.players.map(func(p): return snappedf(p.total, 0.1)), lines_done, strikes, g.players.map(func(p): return p.pairs), g.players.map(func(p): return [p.gathered, p.top_flow, p.stars])])
 		print("END t=%.1f stage=%d falls=%s chain_frames=%s finish=%s peak_tick_ms=%.2f" % [t, g.stage, falls, chained, ft, peak])
 		hive.sort(); ticks.sort()
 		print("COST hive ms p50 %.2f p99 %.2f max %.2f | whole tick p50 %.2f p95 %.2f p99 %.2f" % [hive[hive.size() / 2], hive[int(hive.size() * 0.99)], hive[-1], ticks[ticks.size() / 2], ticks[int(ticks.size() * 0.95)], ticks[int(ticks.size() * 0.99)]])
@@ -86,10 +98,10 @@ func drive(p: Node3D, d: int) -> void:
 	var i: int = p.next_i
 	var goal: Vector3 = sp[i].p
 	if sp[i].chain >= 0:
-		var ch: Dictionary = g.track.chains[sp[i].chain + d]
+		var ch: Dictionary = g.track.chains[sp[i].chain + d % 2]
 		goal = ch.a + g.track.chain_dir(ch, 0.0) * 0.5
 	elif sp[i].mover: goal = sp[i].mover.global_position
-	elif i < sp.size() - 1 and on_line[d] == null: goal += Basis(Vector3.UP, sp[i].yaw) * Vector3((d * 2 - 1) * 0.3, 0, 0)
+	elif i < sp.size() - 1 and on_line[d] == null: goal += Basis(Vector3.UP, sp[i].yaw) * Vector3((d % 2 * 2 - 1) * 0.3, 0, 0)
 	# On a drop line: walk to the lip, step off, then steer for each ring in turn.
 	if fast:
 		if on and on_line[d] != null and at.y < on_line[d].lip.y - 8.0:
@@ -135,11 +147,29 @@ func drive(p: Node3D, d: int) -> void:
 			var over := false
 			for n in g.track.swarm.nests:
 				if absf(hit.position.y - n.c.y) < 1.0 and Vector2(at.x - n.c.x, at.z - n.c.z).length() < n.r: over = true
-			if d == 1 and over and p.n("SLAM") and on_line[d] == null: slam = h < 15.0
-			elif on_line[d] == null: dash = h < 13.0 and to.length() > 2.0 or h < 5.0
+			if (d % 2 == 1 or sp[i].need == "slam") and over and g.can("slam") and on_line[d] == null: slam = h < 22.0
+			elif on_line[d] == null and g.can("dash"): dash = h < 13.0 and to.length() > 2.0 or h < 5.0
+	# The moves a footing needs.
+	air[d] = 0 if on or p.state != "run" else air[d] + 1
+	var need: String = sp[i].need if on_line[d] == null else ""
+	var pole := {}
+	if need == "pole":
+		for q in g.track.poles:
+			var base: Vector3 = sp[i - 1].p
+			if absf(q.top - 5.5 - base.y) < 1.5 and Vector2(q.x - base.x, q.z - base.z).length() < 9.0: pole = q
+		if not pole.is_empty() and p.state == "run" and at.y > pole.low + 1.0:
+			goal = Vector3(pole.x, at.y, pole.z)
+			to = goal - at
+			to.y = 0
+			dir = to.normalized()
+			edge = on and not ground(at + dir * 0.6)
+	if need == "dash" and not on and p.velocity.y < 3.0 and p.velocity.y > -6.0 and to.length() > 3.5: dash = true
+	if need == "swirl" and not on and goal.y > at.y - 1.0:
+		dash = (air[d] > 9 and p.swirls > 0 and p.swirl_t <= 0.0) and air[d] % 8 < 4
+	if need == "slam" and sp[i - 1].p.y - goal.y > 25.0 and not on and at.y < sp[i - 1].p.y - 6.0 and p.slam <= 0.0: slam = air[d] % 8 < 4
 	var s: Vector3 = dir.rotated(Vector3.UP, -p.yaw) if go else Vector3.ZERO
 	# Ease off in the air when the landing is reached before the fall ends.
-	if not on and p.state == "run":
+	if not on and p.state == "run" and not (need == "swirl" and goal.y > at.y):
 		var h := maxf(at.y - goal.y, 0.1)
 		var left: float = (p.velocity.y + sqrt(maxf(p.velocity.y * p.velocity.y + 2.0 * p.GRAV * h, 0.0))) / p.GRAV
 		var v := Vector3(p.velocity.x, 0, p.velocity.z)
@@ -151,12 +181,18 @@ func drive(p: Node3D, d: int) -> void:
 	var turn := angle_difference(p.yaw, atan2(-dir.x, -dir.z)) if to.length() > 1.5 else 0.0
 	axis(d, JOY_AXIS_RIGHT_X, clampf(-turn * 1.2, -1.0, 1.0))
 	# Strike whenever the reticle sits on something ahead of us.
-	var hit: bool = is_instance_valid(p.lock) and p.lock.alive and p.slash_cd <= 0.0 and p.state == "run" and on_line[d] == null and (p.lock.mid() - at).dot(dir) > 0.0 and (not on or p.lock.kind != "gazer") and p.lock.kind != "gazer"
+	var hit: bool = is_instance_valid(p.lock) and p.lock.alive and p.slash_cd <= 0.0 and p.state == "run" and on_line[d] == null and (p.lock.mid() - at).slide(Vector3.UP).normalized().dot(dir) > 0.75 and (p.lock.mid() - at).slide(Vector3.UP).length() < to.length() + 1.0 and (not on or p.lock.kind != "gazer") and p.lock.kind != "gazer"
+	if need == "swirl" and not on and is_on_wall_near(p): s = dir.rotated(Vector3.UP, -p.yaw)
 	btn(d, JOY_BUTTON_X, ((near or hit) and p.slash_cd <= 0.0) and Engine.get_physics_frames() % 4 < 2)
 	btn(d, JOY_BUTTON_LEFT_SHOULDER, slam)
 	btn(d, JOY_BUTTON_B, dash)
-	btn(d, JOY_BUTTON_A, (edge and go and goal.y > at.y - 9.0 and on_line[d] == null) or (not on and p.velocity.y > 0.5 and p.state == "run"))
+	btn(d, JOY_BUTTON_A, (edge and go and (goal.y > at.y - 9.0 or need in ["dash", "pole"]) and not (need == "dash" and at.y - goal.y > 9.0) and on_line[d] == null) or (not on and p.velocity.y > 0.5 and p.state == "run") or (p.state == "hang" and p.hang_t > 0.2 and Engine.get_physics_frames() % 10 < 5))
+	if g.args.has("trace") and d == int(g.args.get("who", "0")) and t > float(g.args.trace) and t < float(g.args.trace) + 3.0 and Engine.get_physics_frames() % 4 == 0:
+		print("%.2f %s i%d need=%s at%s v%s goal%s stick%s dash%s dt%.2f sw%d/%.2f slam%.2f wall%s lock=%s cd%.2f" % [t, p.state, i, need, at.snappedf(0.1), p.velocity.snappedf(0.1), goal.snappedf(0.1), s.snappedf(0.1), dash, p.dash_t, p.swirls, p.swirl_t, p.slam, p.is_on_wall(), p.lock.mid() if is_instance_valid(p.lock) else null, p.slash_cd])
 	btn(d, JOY_BUTTON_Y, g.prompt(p) != "" and Engine.get_physics_frames() % 20 < 10)
+
+func is_on_wall_near(p: Node3D) -> bool:
+	return p.is_on_wall()
 
 func shop(p: Node3D, d: int) -> void:
 	var f := Engine.get_physics_frames() % 40

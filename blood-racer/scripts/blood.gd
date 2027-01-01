@@ -17,7 +17,7 @@ const BITS := 96
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var k := Kit.new()
-	k.box(Vector3(0, 0.12, 0), Vector3(0.28, 0.24, 0.28), Color("ff2b45"), 0.0, 1.0)
+	k.box(Vector3(0, 0.12, 0), Vector3(0.28, 0.24, 0.28), Kit.RED, 0.0, 1.0)
 	k.box(Vector3(0, -0.08, 0), Vector3(0.28, 0.16, 0.28), Kit.BLOOD, 1.0, 0.35)
 	_setup(mm, k.mesh(Kit.mat(false)), MAX)
 	var s := Kit.new()
@@ -29,7 +29,7 @@ func _ready() -> void:
 	var c := Kit.new()
 	c.box(Vector3.ZERO, Vector3(0.16, 0.16, 0.42), Color.WHITE)
 	bm.use_colors = true
-	_setup(bm, c.mesh(Kit.near_fade(Kit.mat(false, false))), BITS)
+	_setup(bm, c.mesh(Kit.near_fade(Kit.glow())), BITS)
 
 func sparks(pos: Vector3, n: int, col: Color, speed := 9.0) -> void:
 	for i in n:

@@ -4,8 +4,8 @@ extends RefCounted
 const COMMON := 0
 const UNCOMMON := 1
 const LEGEND := 2
-const COLORS := [Color("e2d6bd"), Color("6fe3c4"), Color("ffd35c")]
-const PAIR_COLOR := Color("ff9df2")
+const COLORS := [Color("efeae0"), Color("efeae0"), Color("ff1f35")]
+const PAIR_COLOR := Color("ff1f35")
 const PRICE := [6, 12, 20]
 
 const LIST := {
@@ -17,7 +17,6 @@ const LIST := {
 	"LEECH TOOTH": [0, "kills heal half again as much"],
 	"LONG HOOK": [0, "+4 m strike reach"],
 	"BIG HEART": [0, "one more heart"],
-	"THICK BLOOD": [0, "lose half as much when you die"],
 	"DOUBLE JUMP": [1, "one more jump in the air"],
 	"SECOND DASH": [1, "one more dash in the air"],
 	"WIDE SLAM": [1, "+2.5 m slam"],
@@ -44,6 +43,9 @@ const PAIRS := {
 	"HEART ENGINE": ["BIG HEART", "SECOND HEART", "+8% speed for every full heart"],
 }
 
+# Some items do nothing until their move has been learnt, so they are not offered before then.
+const NEEDS := {"LONG HOOK": "strike", "RICOCHET": "strike", "SECOND DASH": "dash", "GHOST SKIN": "dash", "WIDE SLAM": "slam", "AFTERSHOCK": "slam"}
+
 static func tier(item: String) -> int:
 	return LIST[item][0] if LIST.has(item) else UNCOMMON
 
@@ -58,13 +60,13 @@ static func completes(item: String, have: Dictionary) -> String:
 	return ""
 
 # One item at random. odds = chance of common, uncommon (the rest is legendary). One roll in ten leans towards a pairing.
-static func roll(have: Dictionary, odds: Array, not_in: Array = []) -> String:
+static func roll(have: Dictionary, odds: Array, can: Callable, not_in: Array = []) -> String:
 	var r := randf()
 	var t := COMMON if r < odds[0] else (UNCOMMON if r < odds[0] + odds[1] else LEGEND)
 	var lean := randf() < 0.1
 	if lean:
-		var good := LIST.keys().filter(func(i): return not i in not_in and tier(i) <= t and completes(i, have) != "")
+		var good := LIST.keys().filter(func(i): return not i in not_in and tier(i) <= t and can.call(NEEDS.get(i, "")) and completes(i, have) != "")
 		if not good.is_empty():
 			return good.pick_random()
-	var pool := LIST.keys().filter(func(i): return tier(i) == t and not i in not_in and not (i == "GHOST SKIN" and have.has(i)) and not (i == "SECOND HEART" and have.has(i)))
+	var pool := LIST.keys().filter(func(i): return tier(i) == t and can.call(NEEDS.get(i, "")) and not i in not_in and not (i == "GHOST SKIN" and have.has(i)) and not (i == "SECOND HEART" and have.has(i)))
 	return pool.pick_random() if not pool.is_empty() else "SWIFT MARROW"

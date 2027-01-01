@@ -11,6 +11,9 @@ const Maps := preload("res://scripts/maps.gd")
 const Store := preload("res://scripts/store.gd")
 const Audio := preload("res://scripts/audio.gd")
 const Undying := preload("res://scripts/undying.gd")
+const Heroes := preload("res://scripts/heroes.gd")
+const Dev := preload("res://scripts/dev.gd")
+const MAX_PLAYERS := 4
 
 const STAGES := Maps.STAGES
 const MARKET_TIME := 25.0
@@ -44,6 +47,14 @@ var over_t := 0.0
 var record := false       # this run set a new best
 var old_best := 0.0
 var args := {}
+var lesson := ""          # "", "starter" or the move being taught
+var lessons: Array = []   # still to come before stage 1
+var practice := false     # a lesson chosen from the level select: afterwards back to the menu
+var seats: Array = []     # who is playing: {device, hero, ready}
+var stars := 0            # earned by the run that just ended
+var stars_new := false
+var row: Control
+var dev: Control
 var slow_t := 0.0
 var auto_px := 2
 var last_beep := 0
@@ -56,6 +67,8 @@ func _ready() -> void:
 	store = Store.new("user://test.cfg" if args.has("test") else "")
 	if args.has("test"):
 		store.cfg.clear()
+		if args.test != "menus":
+			store.learn("starter")
 	stage = int(args.get("stage", "1"))
 	map_i = int(args.get("map", "0"))
 	run_seed = int(args.get("seed", str(randi() % 100000)))
@@ -70,12 +83,14 @@ func _ready() -> void:
 	blood = Blood.new()
 	blood.players = players
 	world.add_child(blood)
-	var row := HBoxContainer.new()
+	row = Control.new()
 	row.set_anchors_preset(Control.PRESET_FULL_RECT)
-	row.add_theme_constant_override("separation", 6)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.resized.connect(_layout)
 	add_child(row)
-	for i in 2:
+	for i in MAX_PLAYERS:
 		_view(row, i)
+	_layout()
 	hud = Hud.new()
 	hud.game = self
 	hud.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -84,12 +99,28 @@ func _ready() -> void:
 	menu.game = self
 	menu.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(menu)
+	dev = Dev.new()
+	dev.game = self
+	dev.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(dev)
 	apply_settings()
 	new_stage()
 	if args.has("test"):
 		if args.test != "menus":
-			start_run(-9)
+			start_run([])
 		add_child(load("res://tests/" + args.test + ".gd").new())
+	elif args.has("bench"):
+		add_child(load("res://scripts/bench.gd").new())
+
+# Has this move been learnt (or is it being learnt now)?
+func can(move: String) -> bool:
+	return move == "" or args.get("moves", "") == "all" or lesson == move or (lesson == "swirl" and move == "dash") or store.learned(move)
+
+func open_levels() -> int:
+	var n := 1
+	while n < Maps.LIST.size() and store.stars(Maps.LIST[n - 1].name) >= 3:
+		n += 1
+	return Maps.LIST.size() if store.get_i("all") else n
 
 func apply_settings() -> void:
 	audio.apply()
@@ -107,6 +138,8 @@ func _pixels() -> void:
 	var px: int = store.get_i("pixel")
 	for v in views:
 		v.box.stretch_shrink = px if px > 0 else auto_px
+		if v.box.visible and v.box.size.x > 1:
+			v.box.size = v.box.size
 
 # On AUTO the 3D picture gets chunkier by itself when this PC can't keep up, so the frame rate comes first.
 func _auto_pixel(dt: float) -> void:
@@ -124,11 +157,14 @@ func _environment() -> void:
 	e.background_mode = Environment.BG_COLOR
 	e.background_color = Kit.HORIZON
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("8f95c4")
+	e.ambient_light_color = Color.WHITE
 	e.ambient_light_energy = 0.75
 	e.fog_enabled = true
 	e.fog_light_color = Kit.HORIZON
-	e.fog_density = 0.011
+	e.fog_mode = Environment.FOG_MODE_DEPTH
+	e.fog_depth_begin = 12.0
+	e.fog_depth_end = Kit.FOG
+	e.fog_density = 0.92
 	e.fog_sky_affect = 0.0
 	var we := WorldEnvironment.new()
 	we.environment = e
@@ -146,29 +182,20 @@ func _environment() -> void:
 func _sky() -> void:
 	env.background_color = Kit.HORIZON
 	env.fog_light_color = Kit.HORIZON
+	env.fog_depth_end = Kit.FOG
+	for v in views:
+		v.cam.environment.fog_depth_end = Kit.FOG
 	for c in dome.get_children():
 		c.queue_free()
 	var k := Kit.new()
-	var ring := func(a: float, h: float) -> Vector3: return Vector3(cos(a) * 200, h, sin(a) * 200)
-	var bands := [[-120, Kit.HORIZON], [6, Kit.HORIZON], [45, Kit.HORIZON.lerp(Kit.ZENITH, 0.6)], [110, Kit.ZENITH], [190, Kit.ZENITH]]
-	for i in 20:
-		var a := i * TAU / 20
-		var b := (i + 1) * TAU / 20
-		for j in bands.size() - 1:
-			var n := k.cols.size()
-			k.quad(ring.call(a, bands[j][0]), ring.call(b, bands[j][0]), ring.call(b, bands[j + 1][0]), ring.call(a, bands[j + 1][0]), Color.WHITE)
-			for v in 6:
-				k.cols[n + v] = bands[j][1] if v in [0, 1, 3] else bands[j + 1][1]
 	var moon := Vector3(20, 25, -181)
 	for i in 14:
 		var a := i * TAU / 14
 		var b := (i + 1) * TAU / 14
 		var u := Basis.looking_at(moon.normalized(), Vector3.UP)
-		k.quad(moon * 1.004, moon * 1.004 + u * Vector3(cos(b), sin(b), 0) * 32, moon * 1.004 + u * Vector3(cos(a), sin(a), 0) * 32, moon * 1.004, Kit.HORIZON.lightened(0.2))
-		k.quad(moon, moon + u * Vector3(cos(b), sin(b), 0) * 23, moon + u * Vector3(cos(a), sin(a), 0) * 23, moon, Color("e9dfc8"))
-	for c: Vector3 in [Vector3(-7, 6, 4), Vector3(6, -5, 6), Vector3(3, 10, 3), Vector3(-9, -8, 3)]:
-		k.box(moon + Basis.looking_at(moon.normalized(), Vector3.UP) * Vector3(c.x, c.y, 1.0), Vector3(c.z * 1.4, c.z, 0.2), Color("d3c6ae"))
-	var m := Kit.mat(false, false)
+		k.quad(moon * 1.004, moon * 1.004 + u * Vector3(cos(b), sin(b), 0) * 25, moon * 1.004 + u * Vector3(cos(a), sin(a), 0) * 25, moon * 1.004, Kit.RED if Kit.RED_TOP > 0.1 else Kit.PAPER)
+		k.quad(moon, moon + u * Vector3(cos(b), sin(b), 0) * 23, moon + u * Vector3(cos(a), sin(a), 0) * 23, moon, Kit.INK)
+	var m := Kit.glow()
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	Kit.inst(dome, k.mesh(m))
 
@@ -177,9 +204,8 @@ func _view(row: Control, i: int) -> void:
 	c.stretch = true
 	c.stretch_shrink = 2
 	c.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	c.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.material = Kit._shader(Kit.PRINT)
 	row.add_child(c)
 	var v := SubViewport.new()
 	v.world_3d = get_viewport().find_world_3d()
@@ -189,10 +215,30 @@ func _view(row: Control, i: int) -> void:
 	cam.fov = FOV
 	cam.cull_mask = 1 | (2 << i)  # each view sees its own landing marker and guide
 	cam.far = 260
+	cam.environment = env.duplicate()  # each racer has their own fog: it darkens as they fall
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	v.add_child(cam)
 	c.visible = i == 0
 	views.append({box = c, vp = v, cam = cam, pivot = Vector3.ZERO, far = CAM_DIST, flash = 0.0, shake = 0.0})
+
+# One view fills the screen, two sit side by side, three or four take a quarter each.
+func _layout() -> void:
+	var n := maxi(players.size(), 1)
+	var g := 4.0
+	var z := row.size
+	for i in views.size():
+		var c: Control = views[i].box
+		c.visible = i < n
+		if n == 1:
+			c.position = Vector2.ZERO
+			c.size = z
+		elif n == 2:
+			c.size = Vector2((z.x - g) / 2, z.y)
+			c.position = Vector2(i * (c.size.x + g), 0)
+		else:
+			c.size = (z - Vector2(g, g)) / 2
+			c.position = Vector2(i % 2, i / 2) * (c.size + Vector2(g, g))
+	_pixels()
 
 # --- joining -------------------------------------------------------------
 func _input(e: InputEvent) -> void:
@@ -222,50 +268,77 @@ func _input(e: InputEvent) -> void:
 		elif e.physical_keycode == KEY_KP_0:
 			join(-2)
 
-func join(device: int) -> void:
-	if players.size() >= 2 or players.any(func(p): return p.device == device):
+func join(device: int, hero := -1) -> void:
+	if players.size() >= MAX_PLAYERS or players.any(func(p): return p.device == device):
 		return
 	var p := Racer.new()
 	p.game = self
 	p.id = players.size()
 	p.device = device
+	if hero < 0:
+		var free := range(4).filter(func(h): return players.all(func(o): return o.hero != h))
+		hero = free[0]
+	p.hero = int(args.get("hero%d" % (p.id + 1), str(hero)))
 	world.add_child(p)
 	if not racing:
 		count = 3.0
 	elif not players.is_empty():
 		p.safe_i = players[0].safe_i  # dropping in late: start at the leader's last safe footing
 	players.append(p)
+	p.give(Heroes.LIST[p.hero].item, true)
+	for o in players:   # make room on the start line
+		if not racing:
+			o.spawn_on(o.safe_i)
 	p.spawn_on(p.safe_i)
 	if device == -1:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	p.was = {"jump": true}
-	views[p.id].box.visible = true
+	_layout()
 	_snap(p.id)
 
 # --- runs ----------------------------------------------------------------
-# device = who pressed start: a pad number, -1 or -2 for the keyboard halves, -9 for nobody yet.
-func start_run(device: int) -> void:
+# who = seats from the join screen. Empty: whoever presses A drops in.
+func start_run(who: Array) -> void:
 	menu.open("none")
 	_clear_players()
+	_begin()
+	for q in who:
+		join(q.device, q.hero)
+	stage = int(args.get("stage", "1"))
+
+func _begin() -> void:
+	get_tree().paused = false
 	stage = int(args.get("stage", "1"))
 	if Maps.LIST[map_i].seed == 0 and not args.has("seed"):
 		run_seed = randi() % 100000
+	lessons = []
+	if args.has("lesson"):
+		lessons = [args.lesson]
+	elif practice:
+		lessons = [Maps.LIST[map_i].move]
+	elif not args.has("test") or args.has("teach"):
+		if not store.learned("starter"):
+			lessons.append("starter")
+		for m in Maps.MOVES.slice(0, map_i + 1):   # a level reached by other means teaches what was skipped too
+			if not store.learned(m):
+				lessons.append(m)
+	lesson = lessons.pop_front() if not lessons.is_empty() else ""
 	phase = "race"
 	new_stage()
-	if device > -9:
-		join(device)
 
 func _clear_players() -> void:
 	for p in players:
 		p.queue_free()
 	players.clear()
-	views[0].box.visible = true
-	views[1].box.visible = false
+	_layout()
 
 func to_menu() -> void:
 	get_tree().paused = false
 	_clear_players()
 	phase = "menu"
+	lesson = ""
+	lessons = []
+	practice = false
 	racing = false
 	stage = 1
 	audio.want_heat = 0.0
@@ -273,14 +346,9 @@ func to_menu() -> void:
 	new_stage()
 
 func retry() -> void:
-	get_tree().paused = false
-	stage = 1
-	if Maps.LIST[map_i].seed == 0:
-		run_seed = randi() % 100000
 	for p in players:
 		p.reset_run()
-	phase = "race"
-	new_stage()
+	_begin()
 
 func new_stage() -> void:
 	if track:
@@ -293,10 +361,12 @@ func new_stage() -> void:
 	track.stage = stage
 	world.add_child(track)
 	var order: Array = Array(str(args.order).split(",")) if args.has("order") else (m.stages[stage - 1] if m.stages.size() >= stage else [])
-	track.build((int(m.seed) * 100 if m.seed > 0 and not args.has("seed") else run_seed * 10) + stage, order, m)
+	track.build((11 if lesson != "" else (int(m.seed) * 100 if m.seed > 0 and not args.has("seed") else run_seed * 10) + stage), order, m, lesson)
 	blood.clear()
 	if phase == "market":
 		phase = "race"
+	for p in players:
+		p.used = 0
 	racing = false
 	count = 3.0
 	last_beep = 4
@@ -331,28 +401,52 @@ func _physics_process(dt: float) -> void:
 		return
 	time += dt
 	audio.want_heat = clampf(players.map(func(p): return p.flow).max() / 6.0 + (0.25 if stage == STAGES else 0.0), 0.0, 1.0)
-	if players.size() == 2:
-		var ahead: int = 0 if _rank(players[0]) >= _rank(players[1]) else 1
-		players[ahead].place = 1
-		players[1 - ahead].place = 2
+	var order := players.duplicate()
+	order.sort_custom(func(x, y): return _rank(x) > _rank(y))
+	for i in order.size():
+		order[i].place = i + 1
 	for p in players:
 		if p.finished == 0.0 and p.is_on_floor() and track.finished(p.global_position):
+			if lesson != "" and p.used < lesson_goal():
+				p.say("The door is shut", "Use what you were taught: %d more" % (lesson_goal() - p.used))
+				audio.play("no")
+				p.safe_i = 0
+				p.spawn_on(0)
+				continue
 			p.finished = time
 			p.rumble(0.7, 0.4)
 			audio.play("finish")
 	if players.any(func(p): return p.finished > 0.0):
 		over_t += dt
 		var all: bool = players.all(func(p): return p.finished > 0.0)
-		if (all and over_t > 1.6) or over_t > 20.0:
+		if (all and over_t > (0.9 if lesson != "" else 1.6)) or over_t > (12.0 if lesson != "" else 20.0):
 			_stage_over()
 
+# How often the move has to be used before the door opens.
+func lesson_goal() -> int:
+	return {"dash": 2, "strike": 3, "swirl": 2, "slam": 2, "pole": 2}.get(lesson, 0)
+
+func _lesson_over() -> void:
+	store.learn(lesson)
+	if practice:
+		to_menu()
+		menu.open("maps", map_i)
+		return
+	lesson = lessons.pop_front() if not lessons.is_empty() else ""
+	for p in players:
+		p.reset_run()
+	new_stage()
+
 func _stage_over() -> void:
+	if lesson != "":
+		_lesson_over()
+		return
 	var order := players.duplicate()
 	order.sort_custom(func(x, y): return _rank(x) > _rank(y))
 	order[0].wins += 1
-	order[0].gain_blood(6)
-	if order.size() > 1 and order[1].finished > 0.0:
-		order[1].gain_blood(4)
+	for i in order.size():
+		if order[i].finished > 0.0:
+			order[i].gain_blood(maxi(6 - i * 2, 2))
 	for p in players:
 		if p.finished == 0.0:
 			p.dnf = true
@@ -364,9 +458,16 @@ func _stage_over() -> void:
 		phase = "over"
 		record = false
 		old_best = store.best(Maps.LIST[map_i].name)
+		stars = 0
+		var had: int = store.stars(Maps.LIST[map_i].name)
 		for p in players:
+			# Left behind on a stage: the time does not count, the blood still does.
+			p.stars = Maps.stars(Maps.LIST[map_i], INF if p.dnf else p.total, p.gathered + p.top_flow)
+			stars = maxi(stars, p.stars)
 			if not p.dnf and store.finish(Maps.LIST[map_i].name, p.total):
 				record = true
+			store.score(Maps.LIST[map_i].name, p.gathered + p.top_flow, p.stars)
+		stars_new = stars > had
 		if record:
 			audio.play("undying")
 		return
@@ -379,7 +480,7 @@ func _deal(p: Node) -> void:
 	p.pick = 0
 	p.offers = []
 	for i in 3:
-		p.offers.append(Items.roll(p.items, ODDS.market, p.offers))
+		p.offers.append(Items.roll(p.items, ODDS.market, can, p.offers))
 
 # Between stages the clock stops: spend blood. Stick up/down to choose, A to buy, X for three new ones, Y when done.
 func _market(dt: float) -> void:
@@ -406,7 +507,7 @@ func _market(dt: float) -> void:
 				p.pick = clampi(p.pick, 0, maxi(p.offers.size() - 1, 0))
 				p.give(item)
 			else:
-				p.say("NOT ENOUGH BLOOD")
+				p.say("Not enough blood")
 				audio.play("no")
 		if x:
 			if p.blood >= REROLL:
@@ -435,6 +536,29 @@ func nearest_player(pos: Vector3) -> Node3D:
 	for p in players:
 		if p.state != "dead" and (best == null or p.global_position.distance_to(pos) < best.global_position.distance_to(pos)):
 			best = p
+	return best
+
+# What a slam would fall on to: the living thing below that is closest to straight down. Returns [point] or [].
+func slam_target(p: Node3D) -> Array:
+	var at: Vector3 = p.global_position
+	var best := []
+	var score := INF
+	var spots: Array = []
+	for f in track.foes:
+		if f.alive and f.kind != "arm":
+			spots.append(f.global_position)
+	var near: Vector3 = track.swarm.below(at)
+	if near != Vector3.INF:
+		spots.append(near)
+	for q: Vector3 in spots:
+		var h := at.y - q.y
+		var flat := Vector2(q.x - at.x, q.z - at.z).length()
+		if h < 1.2 or h > 60.0 or flat > 3.0 + minf(h * 0.4, 9.0):
+			continue
+		var c := flat + h * 0.25
+		if c < score and world.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3(0, 0.5, 0), q + Vector3(0, 0.6, 0), 1)).is_empty():
+			score = c
+			best = [q]
 	return best
 
 # --- strikes -------------------------------------------------------------
@@ -521,35 +645,40 @@ func use(p: Node3D) -> void:
 	for c in track.chests:
 		if not p.id in c.open and c.p.distance_to(p.global_position) < 2.4:
 			if p.blood < c.cost:
-				p.say("NEED %d BLOOD" % c.cost)
+				p.say("Need %d blood" % c.cost)
 				audio.play("no")
 				return
 			p.blood -= c.cost
 			c.open.append(p.id)
 			create_tween().tween_property(c.lid, "rotation:x", -1.9, 0.25)
-			p.give(Items.roll(p.items, ODDS.good if c.good else ODDS.small))
+			p.give(Items.roll(p.items, ODDS.good if c.good else ODDS.small, can))
 			return
 	for i in track.altars.size():
 		if track.altars[i].distance_to(p.global_position) < 2.8 and not [i, p.id] in track.given:
 			if p.health <= ALTAR_HEARTS:
-				p.say("TOO WEAK TO GIVE")
+				p.say("Too weak to give")
 				audio.play("no")
 			else:
 				p.health -= ALTAR_HEARTS
 				track.given.append([i, p.id])
 				audio.play("hurt")
 				blood.burst(track.altars[i] + Vector3(0, 1, 0), 4)
-				p.give(Items.roll(p.items, ODDS.altar))
+				p.give(Items.roll(p.items, ODDS.altar, can))
 			return
 
+# The name of a move's button on this racer's controls.
+func key(p: Node3D, move: String) -> String:
+	var i := 0 if p.device >= 0 else (1 if p.device == -1 else 2)
+	return {"run": ["left stick", "W A S D", "the arrows"], "look": ["right stick", "the mouse", "Num 5"], "jump": ["A", "Space", "Num 0"], "strike": ["X", "F", "Num 1"], "dash": ["B", "Shift", "Num 2"], "slam": ["LB", "C", "Num 6"], "use": ["Y", "E", "Num 3"]}[move][i]
+
 func prompt(p: Node3D) -> String:
-	var b := "Y" if p.device >= 0 else ("E" if p.device == -1 else "NUM 3")
+	var b := key(p, "use")
 	for c in track.chests:
 		if not p.id in c.open and c.p.distance_to(p.global_position) < 2.4:
-			return b + ("  OPEN" if c.cost == 0 else "  OPEN FOR %d BLOOD" % c.cost)
+			return b + ("  Open" if c.cost == 0 else "  Open for %d blood" % c.cost)
 	for i in track.altars.size():
 		if track.altars[i].distance_to(p.global_position) < 2.8 and not [i, p.id] in track.given:
-			return b + "  GIVE %d HEARTS" % ALTAR_HEARTS
+			return b + "  Give %d hearts" % ALTAR_HEARTS
 	return ""
 
 # --- cameras -------------------------------------------------------------
@@ -577,12 +706,25 @@ func _process(dt: float) -> void:
 		v.cam.global_transform = Transform3D(b, v.pivot + b.z * v.far + b * jolt)
 		var wide: float = FOV + p.tilt / 0.42 * 12.0 + (7.0 if p.dash_t > 0.0 or p.state == "zip" else clampf(Vector2(p.velocity.x, p.velocity.z).length() - 9.0, 0.0, 10.0))
 		v.cam.fov = lerpf(v.cam.fov, wide, 1.0 - exp(-8.0 * dt))
+		_fog(v)
 		mid += v.cam.global_position / players.size()
 	if players.is_empty():  # title: look down the well
 		var a := Time.get_ticks_msec() * 0.00008
 		mid = Vector3(cos(a) * 24, 9, sin(a) * 24)
 		views[0].cam.look_at_from_position(mid, Vector3(0, -14, 0))
+		_fog(views[0])
 	dome.global_position = mid
+	for p in players:
+		var mask := 0
+		for v in players.size():
+			if views[v].cam.global_position.distance_to(p.global_position + Vector3(0, 1.0, 0)) > 2.2:
+				mask |= 2 << v
+		p.show_in(mask)
+
+func _fog(v: Dictionary) -> void:
+	var k := clampf(v.cam.global_position.y / track.bottom, 0.0, 1.0)
+	v.cam.environment.fog_light_color = Kit.HORIZON.lerp(Kit.ZENITH, k)
+	v.cam.environment.background_color = v.cam.environment.fog_light_color
 
 # How far a line from inside the well can go before it meets the round wall.
 func _wall_dist(p: Vector3, d: Vector3) -> float:

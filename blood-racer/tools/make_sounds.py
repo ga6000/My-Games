@@ -49,6 +49,8 @@ save('tick',sweep(880,860,.06,'tri')*env(.06),.4)
 save('go',mix(sweep(1318,1318,.35,'tri')*env(.35),sweep(659,659,.35)*env(.35)),.6)
 save('no',sweep(200,150,.16,'sq')*env(.16,.003,3),.4)
 save('chain',lp(noise(.4),2600)*(.4+.6*(np.sin(2*np.pi*22.5*t(.4))>.3))*.6,.35)
+save('swirl',mix(sweep(260,1400,.45,'tri')*env(.45,.02,3)*(1+.5*np.sin(2*np.pi*14*t(.45))),lp(noise(.45),np.linspace(800,5000,int(SR*.45)))*env(.45,.08,2)*.7),.6)
+save('star',mix(bell(1046.5,.8),late(bell(1568,.7)*.7,.07)),.6)
 # --- music: 16 bars at 150 BPM in D minor. `beat` always plays; `rush` comes in as flow builds.
 BPM=150; s16=60/BPM/4; bars=16; N=int(round(SR*s16*16*bars))
 def put(y,x,at):

@@ -37,7 +37,7 @@ func finish() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	var k := Kit.new()
 	k.box(Vector3(0, 0.2, -0.36), Vector3(0.34, 0.3, 0.26), Kit.BONE, 0.7, 0.9)
-	k.box(Vector3(0, 0.24, -0.08), Vector3(0.46, 0.42, 0.36), Color("e0203c"), 0.7, 0.9)
+	k.box(Vector3(0, 0.24, -0.08), Vector3(0.46, 0.42, 0.36), Kit.BLOOD, 0.7, 0.9)
 	k.box(Vector3(0, 0.18, 0.24), Vector3(0.36, 0.32, 0.34), Kit.BLOOD_DEEP.lerp(Kit.BLOOD, 0.5), 0.7, 0.9)
 	k.box(Vector3(0, 0.12, 0.56), Vector3(0.2, 0.18, 0.4), Kit.BLOOD_DEEP, 0.7, 0.9)
 	for s in [-1.0, 1.0]:
@@ -133,6 +133,21 @@ func _step(dt: float) -> void:
 					if gone[i] <= 0.0 and grow[i] > 0.8 and pos[i].distance_squared_to(p.global_position) < 0.45:
 						p.bite()
 						break
+
+# The nearest living squirmer to fall on to from p, or INF.
+func below(p: Vector3) -> Vector3:
+	var best := Vector3.INF
+	var bd := INF
+	for n in nests:
+		if p.y < n.c.y + 1.0 or p.y > n.c.y + 60.0 or Vector2(p.x - n.c.x, p.z - n.c.z).length() > n.r + 12.0:
+			continue
+		for i in range(n.a, n.b):
+			if gone[i] <= 0.0:
+				var d: float = Vector2(pos[i].x - p.x, pos[i].z - p.z).length_squared() + (p.y - n.c.y) * 2.0
+				if d < bd:
+					bd = d
+					best = pos[i]
+	return best
 
 # Kill everything within r of p (inside the arc facing f, if f is given). Returns how many died.
 func kill(p: Vector3, r: float, f := Vector3.ZERO) -> int:
